@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
 // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
 // The UI's script objects: panel components, UIPanel / PanelDir and GHScreen.
+// Modified by CryOfAbyssTEAM on 2027-01-01: toleransi sentuh menu lebih longgar (BETA5).
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -694,8 +695,11 @@ bool PanelObj::mouse(float x, float y, bool click) {
     // entries overlap: of the ones under the pointer, the nearest centre wins.
     std::vector<std::pair<float, const gfx::UiView::Hit*>> under;
     for (const gfx::UiView::Hit& h : view->hits()) {
-        constexpr float kPad = 4;
-        if (x < h.x0 - kPad || x > h.x1 + kPad || y < h.y0 - kPad || y > h.y1 + kPad) continue;
+        // BETA5: hit adalah batas tinta teks persis; toleransi 4 unit
+        // (~6 px di NOTE 40) terlalu sempit buat jari. Yang bertumpuk
+        // tetap dimenangkan pusat terdekat (sort di bawah).
+        constexpr float kPadX = 24, kPadY = 16;
+        if (x < h.x0 - kPadX || x > h.x1 + kPadX || y < h.y0 - kPadY || y > h.y1 + kPadY) continue;
         const float dx = (x - (h.x0 + h.x1) * 0.5f) / std::max(1.0f, h.x1 - h.x0), dy = (y - (h.y0 + h.y1) * 0.5f) / std::max(1.0f, h.y1 - h.y0);
         under.push_back({dx * dx + dy * dy, &h});
     }

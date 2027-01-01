@@ -2,6 +2,55 @@
 
 Based on Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine
 
+## 2027-01-01 — GH2 v0.0.1 BETA5: menu + Star Power gampang dipencet, Autoplay mengikuti Hyper 2x
+
+Verdict NOTE 40 tambahan: Autoplay tidak bisa mengikuti Hyper 2x.
+Audit: Hyper hanya faktor scroll gambar (tempo, audio, hit window,
+dan jadwal Autoplay di waktu lagu tidak berubah), jadi yang tertinggal
+adalah presentasi frame-nya. GH2 belum membawa tiga fix pacing GH1
+paten: clock gambar mixer masih ease 5% tetap per frame (di FPS
+tinggi/irregular tertinggal lalu mengejar terkuantisasi), pacing tidur
+sebelum swap (swap meleset grid refresh 120 Hz), Unlimited mematikan
+vsync (frame tidak phase-lock), dan fence GPU memblokir CPU sampai
+1 detik. Di Hyper 2x jarak gambar per ms dobel, jadi hit Autoplay
+terlihat tidak mengikuti not. Fix port persis GH1 BETA2/BETA6, dua
+file (`audio/mixer.cpp` ease berbasis waktu konstanta ~50 ms;
+`render/gl_device.cpp` swap dulu baru pacing, Unlimited Android tetap
+vsync, fence poll saja). Not, lane, judgment, dan jadwal Autoplay
+tidak diubah.
+
+
+
+Verdict NOTE 40: Enter/Exit dan menu lain agak sulit dipencet,
+kecuali not. Star Power (jurus/listrik) juga sulit dipencet:
+tap meter cuma x 900-1200, y >= 430, kalah lane dan batal kalau
+jari kedua ikut nempel; tap dua jari batal diam-diam kalau geser
+lebih dari 22 unit atau mendarat lebih dari 250 ms terpisah.
+Fix Star Power di `input/input.cpp` yang sama, lane/not tetap
+dicek duluan dan tidak diubah:
+
+- Zona tap Star Power di luar lane diperlebar: area bawah
+  (y >= 380) kanan x 820-1280 dan kiri x <= 300 langsung deploy
+  saat jari nempel, jari kedua tidak lagi membatalkan.
+- Tap dua jari Star Power boleh geser sampai 56 unit dan
+  mendarat sampai 400 ms terpisah; swipe dua jari (ambang 60)
+  tetap menang dan tidak berubah jadi tap. Akar: not bertindak saat jari nempel dengan toleransi
+0,6 jarak lane, sedangkan menu bertindak saat jari diangkat dan
+batal diam-diam kalau jari geser lebih dari 22 unit (~33 px vertikal
+di NOTE 40), batal kalau jari kedua ikut nempel dalam 250 ms, dan
+hitbox menu adalah batas tinta teks persis dengan toleransi cuma
+4 unit (~6 px). Fix tiga file (`input/input.cpp`,
+`ui/script_classes.cpp`, `ui/panels.cpp`), sistem paten lain dan
+sentuh not tidak diubah:
+
+- Tap menu boleh geser sampai 56 unit (tetap di bawah ambang swipe
+  dua jari 60, jadi swipe Up/Down menu tidak berubah jadi klik).
+- Jari kedua yang ikut nempel tidak lagi membatalkan tap menu; tap
+  pertama yang bertindak, pasangannya tidak klik dua kali.
+- Toleransi hitbox item menu 24x16 unit, help bar Enter/Exit
+  diperlebar; item bertumpuk tetap dimenangkan pusat terdekat.
+- Panel gear tetap aturan lama (drag scroll bukan tap).
+
 ## 2027-01-01 — GH2 v0.0.1 BETA4: fullscreen tanpa bar hitam
 
 Verdict NOTE 40 BETA2: tidak fullscreen, ada bar hitam kiri-kanan.

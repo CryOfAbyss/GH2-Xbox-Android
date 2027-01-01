@@ -90,10 +90,22 @@ const char* const kRockBandMappings[] = {
 // Touch (menu units): the pause corner's area (top right, or mirrored top
 // left); the HUD's Star Power meter area deploys.
 constexpr float kPauseX0 = 1160, kPauseY1 = 110;
-constexpr float kMeterX0 = 900, kMeterX1 = 1200, kMeterY0 = 430;
+// BETA5: zona tap Star Power diperlebar (dulu x 900..1200, y >= 430 saja
+// dan batal kalau jari kedua ikut nempel). Lane tetap dicek duluan, jadi
+// tap not tidak pernah dicuri zona ini; yang berubah hanya tap di luar
+// lane di area bawah kiri/kanan sekarang langsung deploy, jari kedua
+// tidak lagi membatalkan.
+constexpr float kMeterX0 = 820, kMeterX1 = 1280, kMeterY0 = 380;
+constexpr float kMeterLeftX1 = 300;
 constexpr uint64_t kChordNs = 30000000;   // fingers this close strum once
 constexpr uint64_t kTwoFingerNs = 250000000;
+constexpr uint64_t kStarTapNs = 400000000;  // BETA5: tap dua jari Star Power boleh mendarat sejauh ini
 constexpr float kSlide = 22;              // a finger that moves farther slides (no tap)
+// BETA5: tap menu lebih longgar dari kSlide. Menu bertindak saat jari
+// diangkat (note bertindak saat nempel), jadi geseran alami jari waktu
+// diangkat tidak boleh membatalkan tap; 56 unit tetap di bawah ambang
+// swipe dua jari (kSwipe 60), jadi swipe Up/Down menu tidak jadi klik.
+constexpr float kMenuSlide = 56;
 constexpr float kSwipe = 60;              // a two-finger swipe moves both fingers this far up or down
 // [I] The on-screen buttons sit at the right edge, where the menus have the
 // least to show (menu units); the song's pause button in the pause corner.
@@ -1503,21 +1515,42 @@ void Input::touchEvent(const SDL_TouchFingerEvent& f, bool down, std::vector<Inp
         // both slid the same way up or down -> a swipe; neither slid -> in a
         // song, a two-finger tap (Star Power).
         for (auto& [id, o] : fingers_) {
-            if (o.fret >= 0 || o.button >= 0 || o.done || !fg.multi || !o.multi) continue;
-            if (fg.downNs > o.downNs ? fg.downNs - o.downNs > kTwoFingerNs : o.downNs - fg.downNs > kTwoFingerNs) continue;
+            // BETA5: di lagu, pasangan tap dua jari Star Power tidak wajib
+            // ditandai multi dan boleh mendarat sampai 400 ms terpisah
+            // (menu tetap aturan lama 250 ms + multi).
+            if (o.fret >= 0 || o.button >= 0 || o.done || (!game && (!fg.multi || !o.multi))) continue;
+            const uint64_t pairNs = game ? kStarTapNs : kTwoFingerNs;
+            if (fg.downNs > o.downNs ? fg.downNs - o.downNs > pairNs : o.downNs - fg.downNs > pairNs) continue;
             const float dy = fg.my - fg.y0, ody = o.my - o.y0;
             if (std::abs(dy) > kSwipe && std::abs(ody) > kSwipe && (dy < 0) == (ody < 0) && std::abs(dy) > std::abs(fg.mx - fg.x0)) {
                 touchGesture(dy < 0, game, ts, out);
                 o.done = true;
-            } else if (game && !fg.moved && !o.moved) {
+            } else if (game && std::abs(fg.mx - fg.x0) <= kMenuSlide && std::abs(dy) <= kMenuSlide &&
+                       std::abs(o.mx - o.x0) <= kMenuSlide && std::abs(ody) <= kMenuSlide) {
+                // BETA5: geseran alami sampai 56 unit tidak lagi membatalkan
+                // tap dua jari (dulu >22 unit batal diam-diam); swipe dua
+                // jari tetap menang karena ambangnya 60 dan dicek duluan.
                 emit(out, Action::StarPower, true, ts, ControllerMode::Joypad, 0);
                 emit(out, Action::StarPower, false, ts, ControllerMode::Joypad, 0);
                 o.done = true;
             }
             break;
         }
-        // The menus: a lone finger that did not slide is a click where it landed.
-        if ((!game || gearOpen_) && !fg.multi && !fg.moved) menuTaps_.push_back({fg.x0, fg.y0});
+        // The menus: a finger that did not slide far is a click where it
+        // landed. BETA5: jari kedua yang ikut nempel (multi) tidak lagi
+        // membatalkan tap menu — tap pertama yang bertindak, pasangannya
+        // ditandai selesai supaya tidak klik dua kali; swipe dua jari
+        // tetap aman karena geserannya melewati kMenuSlide. Panel gear
+        // tetap aturan lama (drag scroll bukan tap).
+        const bool menuTap = !game && !gearOpen_ && std::abs(fg.mx - fg.x0) <= kMenuSlide &&
+                             std::abs(fg.my - fg.y0) <= kMenuSlide;
+        if (menuTap) {
+            for (auto& [id, o] : fingers_)
+                if (o.multi && o.fret < 0 && o.button < 0) o.done = true;
+            menuTaps_.push_back({fg.x0, fg.y0});
+        } else if (gearOpen_ && !fg.multi && !fg.moved) {
+            menuTaps_.push_back({fg.x0, fg.y0});
+        }
         return;
     }
     touchUsed_ = true;
@@ -1587,7 +1620,10 @@ void Input::touchEvent(const SDL_TouchFingerEvent& f, bool down, std::vector<Inp
         return;
     }
     // Off the lanes: a tap on the Star Power meter deploys at once.
-    if (mx >= kMeterX0 && mx <= kMeterX1 && my >= kMeterY0 && !fg.multi) {
+    // BETA5: zona bawah kiri/kanan di luar lane, jari kedua tidak
+    // membatalkan (pasangan yang masih nempel ditandai done di lift,
+    // jadi tidak deploy dua kali).
+    if (my >= kMeterY0 && ((mx >= kMeterX0 && mx <= kMeterX1) || mx <= kMeterLeftX1)) {
         emit(out, Action::StarPower, true, ts, ControllerMode::Joypad, 0);
         emit(out, Action::StarPower, false, ts, ControllerMode::Joypad, 0);
         fg.done = true;

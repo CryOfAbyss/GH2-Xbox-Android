@@ -106,7 +106,10 @@ public:
             if (k >= shown_.size()) continue;
             const std::string& kind = shown_[k].first;
             const float icon = kind == "strum" ? (h.y1 - h.y0) * 3.2f : (h.y1 - h.y0) * 1.8f;
-            if (x < h.x0 - icon || x > h.x1 + 6 || y < h.y0 - 8 || y > h.y1 + 8) continue;
+            // BETA5: toleransi jari lebih longgar (Enter/Exit help bar
+            // sulit dipencet); kanan tetap di bawah text_spacing 30
+            // supaya tidak mencuri item sebelahnya.
+            if (x < h.x0 - icon || x > h.x1 + 18 || y < h.y0 - 20 || y > h.y1 + 20) continue;
             if (!click) return true;
             const int b = kind == "fret1" ? kPad_X : kind == "fret2" ? kPad_Tri : kind == "start" ? kPad_Start
                           : kind == "strum" ? (y < (h.y0 + h.y1) * 0.5f ? kPad_DUp : kPad_DDown) : -1;

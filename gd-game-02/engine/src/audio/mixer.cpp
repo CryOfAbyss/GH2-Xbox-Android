@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
 // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
+// Modified by CryOfAbyssTEAM on 2027-01-01: easing clock gambar berbasis waktu (fix Hyper GH1 BETA6), supaya Autoplay/Hyper 2x mengikuti FPS.
 #include "audio/mixer.h"
 
 #include <algorithm>
@@ -141,11 +142,17 @@ double Mixer::frameTimeMs() {
         frameMs_ = raw, frameNs_ = now;
         return raw;
     }
-    double predicted = frameMs_ + double(now - frameNs_) / 1e6 * clockScale_;
+    const double dtMs = double(now - frameNs_) / 1e6;
+    double predicted = frameMs_ + dtMs * clockScale_;
     double err = raw - predicted;
-    // Big jumps (resume, a stalled device) snap; small ones ease in at 5 % a
-    // frame, never moving the clock backwards (gd01).
-    frameMs_ = std::fabs(err) > 40 ? raw : std::max(frameMs_, predicted + err * 0.05);
+    // Modified by CryOfAbyssTEAM on 2027-01-01 (fix Hyper GH1 BETA6):
+    // ease berbasis waktu (konstanta ~50 ms), bukan 5% tetap per frame.
+    // Di FPS tinggi/irregular (Unlimited, sambil record) 5% membuat
+    // clock gambar tertinggal lalu mengejar terkuantisasi; di Hyper 2x
+    // jarak gambar per ms dobel, jadi hit Autoplay terlihat tidak
+    // mengikuti not. Big jumps snap; clock tidak pernah mundur.
+    const double alpha = dtMs / (dtMs + 50.0);
+    frameMs_ = std::fabs(err) > 40 ? raw : std::max(frameMs_, predicted + err * alpha);
     frameNs_ = now;
     return frameMs_;
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
 // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
+// Modified by CryOfAbyssTEAM on 2027-01-01: pacing sesudah swap + vsync Unlimited Android + fence poll (fix Hyper GH1 BETA2/BETA6).
 // The OpenGL 3.3 core / OpenGL ES 3.0 back end of render/device.h.
 #include <algorithm>
 #include <cmath>
@@ -790,8 +791,17 @@ SDL_Surface* GlDevice::readPixels(int x, int y, int w, int h) {
 // refresh; otherwise vsync is off and endFrame paces alone. Headless
 // (offscreen) runs are not paced. gd01 lesson L7.
 void GlDevice::setFrameCap(int fps) {
-    if (fps <= 0) {  // unlimited (Enhanced Options > Max FPS): no vertical sync, no pacing
+    if (fps <= 0) {  // unlimited (Enhanced Options > Max FPS)
+        // Modified by CryOfAbyssTEAM on 2027-01-01 (fix Hyper GH1 BETA6):
+        // Android SurfaceFlinger tetap tampil di vsync, jadi vsync mati
+        // hanya membuat frame tidak phase-lock ke grid refresh (frame
+        // bergantian 8,3/16,7 ms = Hyper/Autoplay patah-patah). Unlimited
+        // di Android = secepat refresh, tetap sinkron.
+#ifdef __ANDROID__
+        SDL_GL_SetSwapInterval(1);
+#else
         SDL_GL_SetSwapInterval(0);
+#endif
         paceNs_ = 0;
         nextFrameNs_ = 0;
         return;
@@ -828,6 +838,30 @@ void GlDevice::endFrame() {
         gl::glBindFramebuffer(GL_FRAMEBUFFER, 0);
         target_ = {};
     }
+    // Modified by CryOfAbyssTEAM on 2027-01-01 (fix Hyper GH1 BETA2/BETA6):
+    // pacing sesudah swap. Tidur sebelum swap di layar 120 Hz membuat
+    // swap meleset grid refresh dan frame jatuh terkuantisasi; di Hyper
+    // 2x lompatan gambar per frame dobel, hit Autoplay terlihat tidak
+    // mengikuti not. Swap dulu, baru tunggu deadline frame berikutnya.
+    SDL_GL_SwapWindow(window_);
+    const uint64_t swapped = SDL_GetTicksNS();
+    perf_.presentNs += swapped - start;
+    // At most two frames in flight: wait for the one before last.
+    if (fences_[1]) {
+        // Jangan blokir CPU sampai 1 detik menunggu GPU (encoder record
+        // ikut berebut GPU); fence dua frame lalu cukup dicek singkat,
+        // antrean GL tetap berurutan dan BufferQueue membatasi antrean.
+#ifdef __ANDROID__
+        gl::glClientWaitSync(fences_[1], 0, 0);  // poll saja
+#else
+        gl::glClientWaitSync(fences_[1], GL_SYNC_FLUSH_COMMANDS_BIT, 2000000ull);
+#endif
+        gl::glDeleteSync(fences_[1]);
+    }
+    perf_.fenceNs += SDL_GetTicksNS() - swapped;
+    ++perf_.frames;
+    fences_[1] = fences_[0];
+    fences_[0] = gl::glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     if (paceNs_) {
         uint64_t now = SDL_GetTicksNS();
         if (nextFrameNs_ > now && nextFrameNs_ - now <= paceNs_) SDL_DelayPrecise(nextFrameNs_ - now);
@@ -836,18 +870,6 @@ void GlDevice::endFrame() {
         // Keep the cap's grid unless a slow frame fell behind it.
         nextFrameNs_ = nextFrameNs_ + paceNs_ >= now ? nextFrameNs_ + paceNs_ : now + paceNs_;
     }
-    SDL_GL_SwapWindow(window_);
-    const uint64_t swapped = SDL_GetTicksNS();
-    perf_.presentNs += swapped - start;
-    // At most two frames in flight: wait for the one before last.
-    if (fences_[1]) {
-        gl::glClientWaitSync(fences_[1], GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ull);
-        gl::glDeleteSync(fences_[1]);
-    }
-    perf_.fenceNs += SDL_GetTicksNS() - swapped;
-    ++perf_.frames;
-    fences_[1] = fences_[0];
-    fences_[0] = gl::glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
 }
 
 // ---- True HDR output

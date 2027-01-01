@@ -688,12 +688,16 @@ int App::run() {
     input_.setTouchToMenu([this](float nx, float ny, float& mx, float& my) {
         int ww = 0, wh = 0;
         SDL_GetWindowSize(window_, &ww, &wh);
-        // BETA4 fullscreen: sumbu x/y diskala sendiri-sendiri mengikuti
-        // gambar yang memenuhi window (lihat Renderer::pictureRect).
+        // Display Full Screen: sumbu x mengikuti gambar yang memenuhi
+        // window; Original/16:9: x letterbox di tengah (pictureRect).
+        // Pemetaan not/lane sendiri tidak diubah, hanya koordinatnya
+        // mengikuti tempat gambar tampil.
         const float sx = std::max(1e-4f, float(ww) / 1280.0f), sy = std::max(1e-4f, float(wh) / 720.0f);
         const float scale = std::min(sx, sy);
-        mx = float(ww) * 720.0f >= float(wh) * 1280.0f ? nx * 1280.0f
-                                                        : (nx * float(ww) - (float(ww) - 1280.0f * scale) * 0.5f) / scale;
+        const bool full = canvas_.renderer().displayMode() == gfx::DisplayMode::FullScreen &&
+                          float(ww) * 720.0f >= float(wh) * 1280.0f;
+        mx = full ? nx * 1280.0f
+                  : (nx * float(ww) - (float(ww) - 1280.0f * scale) * 0.5f) / scale;
         my = (ny * float(wh) - (float(wh) - 720.0f * scale) * 0.5f) / scale;
     });
     std::string error;
@@ -1406,10 +1410,11 @@ void App::handleEvent(const SDL_Event& e) {
         if (scale > 0) {
             const float wx = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? e.button.x : e.motion.x;
             const float wy = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? e.button.y : e.motion.y;
-            // BETA4 fullscreen: x mengikuti lebar penuh window.
-            const float mx = float(ww) * 720.0f >= float(wh) * 1280.0f && ww > 0
-                                 ? wx / float(ww) * 1280.0f
-                                 : (wx - (float(ww) - 1280.0f * scale) * 0.5f) / scale;
+            // Display Full Screen: x lebar penuh; Original/16:9 letterbox.
+            const bool full = canvas_.renderer().displayMode() == gfx::DisplayMode::FullScreen &&
+                              float(ww) * 720.0f >= float(wh) * 1280.0f && ww > 0;
+            const float mx = full ? wx / float(ww) * 1280.0f
+                                  : (wx - (float(ww) - 1280.0f * scale) * 0.5f) / scale;
             const float my = (wy - (float(wh) - 720.0f * scale) * 0.5f) / scale;
             if (e.type == SDL_EVENT_MOUSE_MOTION) {
                 if (gearMouseSlider_) gearSliderDrag(mx);
@@ -1433,9 +1438,10 @@ void App::handleEvent(const SDL_Event& e) {
         SDL_GetWindowSize(window_, &ww, &wh);
         const float scale = std::min(float(ww) / 1280.0f, float(wh) / 720.0f);
         if (scale <= 0) return;
-        const float mx = float(ww) * 720.0f >= float(wh) * 1280.0f && ww > 0
-                             ? wx / float(ww) * 1280.0f
-                             : (wx - (float(ww) - 1280.0f * scale) * 0.5f) / scale,
+        const bool full = canvas_.renderer().displayMode() == gfx::DisplayMode::FullScreen &&
+                          float(ww) * 720.0f >= float(wh) * 1280.0f && ww > 0;
+        const float mx = full ? wx / float(ww) * 1280.0f
+                              : (wx - (float(ww) - 1280.0f * scale) * 0.5f) / scale,
                     my = (wy - (float(wh) - 720.0f * scale) * 0.5f) / scale;
         if (menuMouseAllowed()) mouseMovedMs_ = double(SDL_GetTicksNS()) / 1e6;
         menuMouse(mx, my, !click ? 0 : e.button.button == SDL_BUTTON_LEFT ? 1 : 3);
@@ -2843,6 +2849,10 @@ void App::applyEnhanced() {
     videoOffsetMs_ = std::atoi(enhancedValue("video_offset").c_str());
     if (player_) player_->setCalibrationMs(calibrationMs());
     if (player2_) player2_->setCalibrationMs(calibrationMs());
+    // Display panel gear berlaku langsung (pictureRect frame berikut).
+    canvas_.renderer().setDisplayMode(enhancedValue("ui_display") == "original" ? gfx::DisplayMode::Original
+                                      : enhancedValue("ui_display") == "16_9"  ? gfx::DisplayMode::SixteenNine
+                                                                               : gfx::DisplayMode::FullScreen);
     gfx::RenderDevice& dev = canvas_.renderer().device();
     dev.setInternalHeight(std::clamp(std::atoi(enhancedValue("internal_res").c_str()), 0, 4320));
     auto frameCap = [&] { return enhancedValue("max_fps") == "unlimited" ? 0 : std::clamp(std::atoi(enhancedValue("max_fps").c_str()), 30, 1000); };
@@ -3129,6 +3139,7 @@ const std::vector<GearRow>& gearRows(int tab) {
                                  {"clean", "Clean"}, {"max_hd", "Max HD"}, {"max_4k", "Max 4K"}}},
         {"Resolution", "internal_res", {{"448", "448p"}, {"480", "480p"}, {"720", "720p"}, {"800", "800p"},
                                         {"900", "900p"}, {"1080", "1080p"}, {"1440", "1440p"}, {"2160", "2160p"}}},
+        {"Display", "ui_display", {{"original", "Original"}, {"16_9", "16:9"}, {"fullscreen", "Full Screen"}}},
         {"Max FPS", "max_fps", {{"60", "60"}, {"120", "120"}, {"144", "144"}, {"240", "240"}, {"unlimited", "Unlimited"}}},
         {"Anti-Aliasing", "antialiasing", {{"none", "None"}, {"fxaa", "FXAA"}, {"ssaa", "SSAA 2x"}, {"taa", "TAA"}}},
         {"AI Upscaling (FSR)", "ai_upscaling", {{"none", "None"}, {"fsr1", "FSR 1"}}},
@@ -3318,12 +3329,13 @@ void App::logSession(const char* why) {
     if (enhancedValue("cheat_hyper") != "off" && !enhancedValue("cheat_hyper").empty())
         cheats += (cheats.empty() ? "" : ",") + std::string("hyper=") + enhancedValue("cheat_hyper");
     SDL_Log("gh2 session (%s): %.0fs frames=%llu fps_avg=%.1f fps_now=%.1f fps_min=%.1f worst_frame=%.1fms "
-            "res=%sp max_fps=%s window=%dx%d refresh=%.0fHz gpu=%s preset=%s aa=%s fsr=%s hdr=%s bloom=%s "
+            "res=%sp display=%s max_fps=%s window=%dx%d refresh=%.0fHz gpu=%s preset=%s aa=%s fsr=%s hdr=%s bloom=%s "
             "particles=%s bokeh=%s ssao=%s grain=%s chromatic=%s star_blur=%s more_lights=%s light_dust=%s "
             "grade=%s cinematic=%d sharpening=%s band_shadows=%d sharp_ui=%d no_shake=%d no_effects=%d fps_counter=%d "
             "ui_up=%d ui_down=%d ui_start=%d opacity=%d cheats=%s",
             why, secs, (unsigned long long)sessionFrames_, avg, sessionFps_, fpsMinWindow_, sessionWorstMs_,
-            enhancedValue("internal_res").c_str(), enhancedValue("max_fps").c_str(), winW, winH, refresh,
+            enhancedValue("internal_res").c_str(), enhancedValue("ui_display").c_str(),
+            enhancedValue("max_fps").c_str(), winW, winH, refresh,
             canvas_.renderer().device().info().gpu.c_str(), enhancedValue("ui_preset").c_str(),
             enhancedValue("antialiasing").c_str(), enhancedValue("ai_upscaling").c_str(),
             enhancedValue("hdr").c_str(), enhancedValue("bloom").c_str(),

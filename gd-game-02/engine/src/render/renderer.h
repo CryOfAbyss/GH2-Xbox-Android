@@ -18,6 +18,10 @@
 // rules, and the 16:9 frame (1280x720 logical, letterboxed in the window).
 namespace gfx {
 
+// Modified by CryOfAbyssTEAM on 2027-01-01: pilihan Display panel gear
+// Original / 16:9 / Full Screen.
+enum class DisplayMode { Original, SixteenNine, FullScreen };
+
 class Renderer {
 public:
     ~Renderer();
@@ -39,6 +43,8 @@ public:
     void endFrame();
     // The 16:9 picture in window pixels (origin top-left).
     void pictureRect(int& x, int& y, int& w, int& h) const;
+    void setDisplayMode(DisplayMode mode) { displayMode_ = mode; }
+    DisplayMode displayMode() const { return displayMode_; }
     // The picture as an RGBA32 surface (screenshots; synchronous).
     SDL_Surface* readPixels();
 
@@ -61,6 +67,7 @@ private:
     std::unique_ptr<MaterialRenderer> materials_;
     std::unique_ptr<PostFx> post_;
     ProgramId canvasProgram_;
+    DisplayMode displayMode_ = DisplayMode::FullScreen;  // default BETA4
 };
 
 }  // namespace gfx

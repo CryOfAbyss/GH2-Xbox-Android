@@ -2,7 +2,28 @@
 
 Based on Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine
 
-## 2027-01-01 — GH2 v0.0.1 BETA5: menu + Star Power gampang dipencet, Autoplay mengikuti Hyper 2x
+## 2027-01-01 — GH2 v0.0.1 BETA5: menu + Star Power gampang dipencet, Autoplay mengikuti Hyper 2x, pengaturan Display
+
+Order user sesudah BETA4 fullscreen: kasih pengaturannya di panel,
+Original / 16:9 / Full Screen, digabung ke BETA5 sebelum dispatch.
+Preview panel Graphics 2436x1080:
+`preview/gh2-beta5-display-preview.png` (baris Display sesudah
+Resolution, chip Original / 16:9 / Full Screen, Full Screen aktif).
+
+- Graphics sekarang 24 baris: Preset, Resolution, **Display**,
+  Max FPS, dan seterusnya seperti semula; scroll tetap.
+- **Original**: tampilan modul asli, gambar native 16:9 fit di
+  tengah dengan bar hitam (NOTE 40: 1920x1080, bar 258 px/sisi).
+- **16:9**: rasio dikunci 16:9 fit di tengah; karena gambar native
+  GH2 Xbox 360 memang 16:9, di NOTE 40 hasilnya sama dengan
+  Original. Tidak dipalsukan beda.
+- **Full Screen** (default, perilaku BETA4 dipertahankan): gambar
+  memenuhi window, FOV 3D melebar, canvas/menu/HUD/panel ke tepi.
+- Pilihan tersimpan `ui_display` di enhanced.json, berlaku langsung
+  frame berikut. Pemetaan sentuh/mouse mengikuti rect gambar di
+  ketiga mode; logika not/lane, judgment, dan hit window tidak
+  diubah. Log sesi mencatat `display=`.
+
 
 Verdict NOTE 40 tambahan: Autoplay tidak bisa mengikuti Hyper 2x.
 Audit: Hyper hanya faktor scroll gambar (tempo, audio, hit window,

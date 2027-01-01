@@ -70,6 +70,7 @@ const std::vector<EnhancedSetting>& enhancedSettings() {
         {"ui_start", {"on", "off"}},
         {"ui_opacity", {}, 10, 100},
         {"ui_preset", {"original", "budget", "steam_deck", "clean", "max_hd", "max_4k"}},
+        {"ui_display", {"fullscreen", "original", "16_9"}},  // default Full Screen (BETA4)
         {"cheat_hyper", {"off", "1.25x", "1.5x", "1.75x", "2x"}},
         {"video_offset", {}, -300, 500},
     };
@@ -182,7 +183,8 @@ std::vector<std::pair<std::string, std::string>> enhancedProfile(bool deck) {
     d.erase("no_effects");
     for (const auto& [k, v] : Values{{"no_shaky_cam", "off"}, {"fps_counter", "off"},
                                      {"ui_dpad_up", "on"}, {"ui_dpad_down", "on"}, {"ui_start", "on"},
-                                     {"ui_opacity", "60"}, {"ui_preset", "original"}, {"cheat_hyper", "off"},
+                                     {"ui_opacity", "60"}, {"ui_preset", "original"}, {"ui_display", "fullscreen"},
+                                     {"cheat_hyper", "off"},
                                      // Desktop: Linux, Windows, macOS.
                                      {"screen_mode", "windowed"}, {"max_fps", "120"}, {"internal_res", "1080"}, {"touch", "off"}})
         d[k] = v;

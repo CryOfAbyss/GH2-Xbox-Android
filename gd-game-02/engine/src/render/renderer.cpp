@@ -112,6 +112,16 @@ void Renderer::shutdown() {
 void Renderer::pictureRect(int& x, int& y, int& w, int& h) const {
     int ww = 0, wh = 0;
     device_->drawableSize(ww, wh);
+    // Modified by CryOfAbyssTEAM on 2027-01-01 (BETA4): fullscreen tanpa
+    // bar hitam. Layar lebih lebar dari 16:9 (NOTE 40 2436x1080) gambar
+    // memenuhi seluruh window: kamera 3D track/venue memakai aspect
+    // viewport ini sehingga FOV melebar (tidak melar), sedangkan canvas
+    // 2D/menu/HUD 1280x720 direntangkan ke tepi layar. Layar lebih
+    // sempit dari 16:9 tetap letterbox seperti semula.
+    if (ww * int(kLogicalH) >= wh * int(kLogicalW)) {
+        x = 0, y = 0, w = std::max(1, ww), h = std::max(1, wh);
+        return;
+    }
     const float scale = std::min(ww / kLogicalW, wh / kLogicalH);
     w = std::max(1, int(kLogicalW * scale));
     h = std::max(1, int(kLogicalH * scale));

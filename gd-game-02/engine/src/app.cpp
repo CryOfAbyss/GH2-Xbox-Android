@@ -688,8 +688,12 @@ int App::run() {
     input_.setTouchToMenu([this](float nx, float ny, float& mx, float& my) {
         int ww = 0, wh = 0;
         SDL_GetWindowSize(window_, &ww, &wh);
-        const float scale = std::max(1e-4f, std::min(float(ww) / 1280.0f, float(wh) / 720.0f));
-        mx = (nx * float(ww) - (float(ww) - 1280.0f * scale) * 0.5f) / scale;
+        // BETA4 fullscreen: sumbu x/y diskala sendiri-sendiri mengikuti
+        // gambar yang memenuhi window (lihat Renderer::pictureRect).
+        const float sx = std::max(1e-4f, float(ww) / 1280.0f), sy = std::max(1e-4f, float(wh) / 720.0f);
+        const float scale = std::min(sx, sy);
+        mx = float(ww) * 720.0f >= float(wh) * 1280.0f ? nx * 1280.0f
+                                                        : (nx * float(ww) - (float(ww) - 1280.0f * scale) * 0.5f) / scale;
         my = (ny * float(wh) - (float(wh) - 720.0f * scale) * 0.5f) / scale;
     });
     std::string error;
@@ -1402,7 +1406,10 @@ void App::handleEvent(const SDL_Event& e) {
         if (scale > 0) {
             const float wx = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? e.button.x : e.motion.x;
             const float wy = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? e.button.y : e.motion.y;
-            const float mx = (wx - (float(ww) - 1280.0f * scale) * 0.5f) / scale;
+            // BETA4 fullscreen: x mengikuti lebar penuh window.
+            const float mx = float(ww) * 720.0f >= float(wh) * 1280.0f && ww > 0
+                                 ? wx / float(ww) * 1280.0f
+                                 : (wx - (float(ww) - 1280.0f * scale) * 0.5f) / scale;
             const float my = (wy - (float(wh) - 720.0f * scale) * 0.5f) / scale;
             if (e.type == SDL_EVENT_MOUSE_MOTION) {
                 if (gearMouseSlider_) gearSliderDrag(mx);
@@ -1426,7 +1433,10 @@ void App::handleEvent(const SDL_Event& e) {
         SDL_GetWindowSize(window_, &ww, &wh);
         const float scale = std::min(float(ww) / 1280.0f, float(wh) / 720.0f);
         if (scale <= 0) return;
-        const float mx = (wx - (float(ww) - 1280.0f * scale) * 0.5f) / scale, my = (wy - (float(wh) - 720.0f * scale) * 0.5f) / scale;
+        const float mx = float(ww) * 720.0f >= float(wh) * 1280.0f && ww > 0
+                             ? wx / float(ww) * 1280.0f
+                             : (wx - (float(ww) - 1280.0f * scale) * 0.5f) / scale,
+                    my = (wy - (float(wh) - 720.0f * scale) * 0.5f) / scale;
         if (menuMouseAllowed()) mouseMovedMs_ = double(SDL_GetTicksNS()) / 1e6;
         menuMouse(mx, my, !click ? 0 : e.button.button == SDL_BUTTON_LEFT ? 1 : 3);
     } else if (ui_ && e.type == SDL_EVENT_MOUSE_WHEEL && e.wheel.which != SDL_TOUCH_MOUSEID && e.wheel.y != 0 && enhancedValue("mouse") != "off") {

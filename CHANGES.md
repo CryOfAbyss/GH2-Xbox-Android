@@ -2,6 +2,23 @@
 
 Based on Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine
 
+## 2027-01-01 — GH2 v0.0.1 BETA4: fullscreen tanpa bar hitam
+
+Verdict NOTE 40 BETA2: tidak fullscreen, ada bar hitam kiri-kanan.
+Akar: gambar 16:9 (1280x720) di-letterbox di tengah layar NOTE 40
+2436x1080 (20,3:9), sisa 258 px tiap sisi hitam. Immersive/cutout
+sudah sama persis GH1 paten, bukan nav bar. Fix dua file
+(`render/renderer.cpp` pictureRect + pemetaan sentuh/mouse di
+`app.cpp`), sistem paten lain tidak diubah:
+
+- Layar lebih lebar dari 16:9: gambar memenuhi seluruh window.
+  Kamera 3D track/venue memakai aspect viewport sehingga FOV
+  melebar (tidak melar); canvas 2D/menu/HUD/panel gear direntangkan
+  ke tepi layar seperti preview yang disetujui user.
+- Pemetaan sentuh dan mouse mengikuti: sumbu x diskala lebar penuh
+  window, supaya tombol/panel tetap kena persis di tempat tampilnya.
+- Layar lebih sempit dari 16:9 tetap letterbox seperti semula.
+
 ## 2027-01-01 — GH2 v0.0.1 BETA3: No Fail + Autoplay di panel Cheats
 
 Verdict NOTE 40 BETA2: ISO sudah kebaca; user minta No Fail dan

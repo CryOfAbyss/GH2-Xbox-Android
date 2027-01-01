@@ -2,6 +2,27 @@
 
 Based on Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine
 
+## 2027-01-01 — GH2 v0.0.1 BETA2: ISO kebaca + PILIH FOLDER asli
+
+Verdict NOTE 40 BETA1: ISO tidak kebaca dan PILIH FOLDER tidak bisa,
+padahal di APK original bisa. Akar + fix, sistem paten lain tidak diubah:
+
+- `Xdvdfs.java`: urutan validasi dibalik persis probe native
+  (`iso_probe.cpp` probeDisc: XDVDFS dulu, ISO9660 sesudahnya). ISO
+  Xbox 360 XGD punya partisi video ISO9660 di awal (CD001 sektor 16);
+  BETA1 menolak CD001 duluan sehingga ISO Xbox 360 asli tertolak
+  sebagai "ISO PS2". Sekarang partisi XDVDFS + default.xex title ID
+  415607E7 dicek dulu; penolakan PS2 hanya bila XDVDFS tidak ada.
+  Anak kanan entri padding root juga tetap dijelajahi.
+- `LauncherActivity.java`: PILIH FOLDER sekarang membuka picker
+  folder asli (SAF `ACTION_OPEN_DOCUMENT_TREE`), folder dipilih dicari
+  `.iso`-nya (kedalaman 4) dan divalidasi isinya; sebelumnya tombol
+  ini hanya menukar folder aplikasi. IMPOR tidak lagi menolak dari
+  akhiran nama, isi file yang divalidasi. Scan otomatis mencoba semua
+  kandidat `.iso` di folder GH2-Xbox, GH2, dan Download satu-satu
+  (sebelumnya hanya file pertama di GH2-Xbox). Baris path folder
+  digabung ke teks panel supaya tampil utuh.
+
 ## 2027-01-01 — GH2 v0.0.1 BETA, delta dari Guitar Dream Engine
 
 Basis persis: Guitar Dream Universal Launcher **1.1.12**

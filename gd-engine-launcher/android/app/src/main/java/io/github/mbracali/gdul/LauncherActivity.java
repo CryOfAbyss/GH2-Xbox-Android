@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
 // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
-// Modified by CryOfAbyssTEAM on 2027-01-01: GH2 launcher (panel/izin/picker sistem paten CryOfAbyssTEAM).
+// Modified by CryOfAbyssTEAM on 2027-01-01: GH2 launcher BETA2 (PILIH FOLDER
+// picker folder asli, IMPOR validasi isi, scan kandidat ISO; sistem paten).
 package io.github.mbracali.gdul;
 
 import android.Manifest;
@@ -18,6 +19,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.util.TypedValue;
@@ -40,6 +42,9 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -53,6 +58,7 @@ import java.util.Locale;
 public class LauncherActivity extends Activity {
     private static final int REQ_PICK_ISO = 1001;
     private static final int REQ_PERM = 1002;
+    private static final int REQ_PICK_FOLDER = 1003;
     private static final String VERSION_NAME = "v0.0.1 BETA";
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -92,13 +98,14 @@ public class LauncherActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         try {
-            if (requestCode != REQ_PICK_ISO) return;
+            if (requestCode != REQ_PICK_ISO && requestCode != REQ_PICK_FOLDER) return;
             if (resultCode != RESULT_OK || data == null || data.getData() == null) {
-                if (baseDir != null) showPicker(baseDir, "Pemilihan ISO dibatalkan. Tekan IMPOR untuk pilih lagi.");
+                if (baseDir != null) showPicker(baseDir, "Pemilihan dibatalkan. Tekan IMPOR atau PILIH FOLDER untuk pilih lagi.");
                 else evaluate();
                 return;
             }
-            handlePicked(data.getData());
+            if (requestCode == REQ_PICK_FOLDER) handlePickedFolder(data.getData());
+            else handlePicked(data.getData());
         } catch (Throwable t) {
             showError("ISO tidak bisa dibuka", describe(t), baseDir);
         }
@@ -126,7 +133,10 @@ public class LauncherActivity extends Activity {
             } catch (Throwable ignored) {
             }
             if (tryBootPersistedIso(friendly)) return;
-            if (tryBootIsoInBase(friendly)) return;
+            // BETA2: scan GH2-Xbox + GH2 + Download (tempat ISO user
+            // biasanya berada / ditemukan APK original), semua kandidat
+            // .iso dicoba satu-satu, bukan hanya file pertama.
+            if (tryBootIsoScan(friendly)) return;
             if (tryBootPersistedIso(fallback)) return;
             showPicker(friendly, null);
         } else {
@@ -271,14 +281,8 @@ public class LauncherActivity extends Activity {
                     uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (Throwable ignored) {
         }
-        if (!name.toLowerCase(Locale.US).endsWith(".iso")) {
-            showError("File yang dipilih bukan .iso",
-                    "Kamu memilih \"" + name + "\". Yang dibutuhkan file ISO Guitar Hero II Xbox 360 "
-                            + "(title ID " + Xdvdfs.REQUIRED_TITLE + ") dengan akhiran .iso. "
-                            + "Format .cso/.zso/.chd/.bin/.cue/.rar/.zip tidak didukung - "
-                            + "ekstrak dulu arsipnya, atau dump ulang disc sebagai .iso.", base);
-            return;
-        }
+        // BETA2: akhiran nama tidak lagi menolak; isi file yang
+        // divalidasi (XDVDFS + title ID), persis probe native original.
         isoUriString = uri.toString();
         isoName = name;
         isoPath = null;
@@ -382,37 +386,173 @@ public class LauncherActivity extends Activity {
         }
     }
 
-    private boolean tryBootIsoInBase(final File base) {
+    private List<File> isoCandidates(File dir) {
+        List<File> out = new ArrayList<>();
         try {
-            File[] kids = base.listFiles();
-            if (kids == null) return false;
+            File[] kids = dir.listFiles();
+            if (kids == null) return out;
             for (File kid : kids) {
                 if (kid.isFile() && kid.getName().toLowerCase(Locale.US).endsWith(".iso")) {
-                    final File isoFile = kid;
+                    out.add(kid);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
+    private boolean tryBootIsoInBase(final File base) {
+        List<File> candidates = isoCandidates(base);
+        if (candidates.isEmpty()) return false;
+        bootFirstValidFile(base, candidates, true);
+        return true;
+    }
+
+    private boolean tryBootIsoScan(final File base) {
+        List<File> candidates = new ArrayList<>(isoCandidates(base));
+        File root = Environment.getExternalStorageDirectory();
+        candidates.addAll(isoCandidates(new File(root, "GH2")));
+        candidates.addAll(isoCandidates(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)));
+        if (candidates.isEmpty()) return false;
+        bootFirstValidFile(base, candidates, true);
+        return true;
+    }
+
+    private void bootFirstValidFile(final File base, final List<File> candidates,
+                                    final boolean noteOnFail) {
+        busy = true;
+        showStatus("Membuka ISO...");
+        new Thread(() -> {
+            String lastError = null;
+            for (File isoFile : candidates) {
+                try {
+                    ensureBaseDirs(base);
+                    validateFile(isoFile);
                     isoName = isoFile.getName();
                     isoPath = isoFile.getAbsolutePath();
                     isoUriString = null;
-                    busy = true;
-                    showStatus("Membuka ISO...\n" + isoName);
-                    new Thread(() -> {
-                        try {
-                            ensureBaseDirs(base);
-                            validateFile(isoFile);
-                            busy = false;
-                            main.post(() -> boot(base));
-                        } catch (Throwable t) {
-                            busy = false;
-                            main.post(() -> showPicker(base,
-                                    "ISO di folder GH2-Xbox tidak bisa dipakai: " + describe(t)));
-                        }
-                    }, "gh2-iso-in-folder").start();
-                    return true;
+                    busy = false;
+                    main.post(() -> boot(base));
+                    return;
+                } catch (Throwable t) {
+                    lastError = isoFile.getName() + ": " + describe(t);
                 }
             }
-            return false;
+            busy = false;
+            final String note = noteOnFail && lastError != null
+                    ? "ISO yang ditemukan tidak bisa dipakai (" + lastError
+                            + "). Tekan IMPOR atau PILIH FOLDER untuk memilih ISO-nya."
+                    : null;
+            main.post(() -> showPicker(base, note));
+        }, "gh2-iso-scan").start();
+    }
+
+    // BETA2: PILIH FOLDER membuka picker folder asli (SAF tree), lalu
+    // folder itu dicari ISO-nya dan divalidasi isinya. Sebelumnya tombol
+    // ini hanya menukar folder aplikasi, jadi ISO di folder lain tidak
+    // pernah bisa dipilih.
+    private void pickFolder(File base) {
+        baseDir = base;
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            startActivityForResult(intent, REQ_PICK_FOLDER);
         } catch (Throwable t) {
-            return false;
+            showError("Pemilih folder tidak bisa dibuka",
+                    "Install aplikasi File Manager, lalu coba lagi.\n\n" + describe(t), base);
         }
+    }
+
+    private void handlePickedFolder(final Uri treeUri) {
+        final File base = baseDir != null ? baseDir : friendlyBase();
+        try {
+            getContentResolver().takePersistableUriPermission(
+                    treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (Throwable ignored) {
+        }
+        busy = true;
+        showStatus("Mencari ISO di folder yang dipilih...");
+        new Thread(() -> {
+            List<Uri> isoUris = new ArrayList<>();
+            List<String> isoNames = new ArrayList<>();
+            List<Uri> bigUris = new ArrayList<>();
+            List<String> bigNames = new ArrayList<>();
+            try {
+                ArrayDeque<String> todo = new ArrayDeque<>();
+                ArrayDeque<Integer> depths = new ArrayDeque<>();
+                todo.push(DocumentsContract.getTreeDocumentId(treeUri));
+                depths.push(0);
+                int seen = 0;
+                while (!todo.isEmpty() && seen < 2000) {
+                    String docId = todo.pop();
+                    int depth = depths.pop();
+                    Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId);
+                    try (Cursor c = getContentResolver().query(children, new String[]{
+                            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                            DocumentsContract.Document.COLUMN_MIME_TYPE,
+                            DocumentsContract.Document.COLUMN_SIZE}, null, null, null)) {
+                        if (c == null) continue;
+                        while (c.moveToNext() && seen < 2000) {
+                            seen++;
+                            String childId = c.getString(0);
+                            String name = c.getString(1) != null ? c.getString(1) : "";
+                            String mime = c.getString(2);
+                            long size = c.isNull(3) ? -1 : c.getLong(3);
+                            if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                                if (depth < 4) {
+                                    todo.push(childId);
+                                    depths.push(depth + 1);
+                                }
+                            } else {
+                                Uri doc = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId);
+                                if (name.toLowerCase(Locale.US).endsWith(".iso")) {
+                                    isoUris.add(doc);
+                                    isoNames.add(name);
+                                } else if (size >= 32L * 1024 * 1024) {
+                                    bigUris.add(doc);
+                                    bigNames.add(name);
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable t) {
+                busy = false;
+                main.post(() -> showError("Folder tidak bisa dibaca", describe(t), base));
+                return;
+            }
+            if (isoUris.isEmpty()) {
+                isoUris.addAll(bigUris);
+                isoNames.addAll(bigNames);
+            }
+            if (isoUris.isEmpty()) {
+                busy = false;
+                main.post(() -> showPicker(base,
+                        "Di folder yang dipilih tidak ada file .iso. Pilih folder tempat ISO Guitar Hero II Xbox 360 berada."));
+                return;
+            }
+            String lastError = null;
+            for (int i = 0; i < isoUris.size(); i++) {
+                try {
+                    ensureBaseDirs(base);
+                    validateUri(isoUris.get(i), isoNames.get(i));
+                    isoUriString = isoUris.get(i).toString();
+                    isoName = isoNames.get(i);
+                    isoPath = null;
+                    busy = false;
+                    main.post(() -> boot(base));
+                    return;
+                } catch (Throwable t) {
+                    lastError = isoNames.get(i) + ": " + describe(t);
+                }
+            }
+            busy = false;
+            final String note = "ISO di folder yang dipilih tidak bisa dipakai (" + lastError + ").";
+            main.post(() -> showPicker(base, note));
+        }, "gh2-folder-scan").start();
     }
 
     private static final class ChannelSource implements Xdvdfs.Source {
@@ -569,8 +709,8 @@ public class LauncherActivity extends Activity {
 
     private void showExplain(String note) {
         Panel p = panel("Akses Penyimpanan");
-        addLine(p, "GH2 menyimpan dan membaca file game, save, dan pengaturan di folder ini:", 0);
-        addLine(p, friendlyBase().getAbsolutePath(), 1);
+        addLine(p, "GH2 menyimpan dan membaca file game, save, dan pengaturan di folder ini:\n"
+                + friendlyBase().getAbsolutePath(), 0);
         addLine(p, note != null ? note
                 : "Ketuk IZINKAN, lalu aktifkan \"Izinkan akses untuk mengelola semua file\" untuk GH2.", 2);
         addButton(p, "NANTI", false, v -> {
@@ -584,26 +724,13 @@ public class LauncherActivity extends Activity {
 
     private void showPicker(final File base, String note) {
         baseDir = base;
-        boolean friendly = base.equals(friendlyBase());
         Panel p = panel("File Game Diperlukan");
         addLine(p, "Ketuk IMPOR untuk memilih file game Guitar Hero II Xbox 360 (.iso, "
                 + "title ID " + Xdvdfs.REQUIRED_TITLE + "). File dibaca langsung, tanpa disalin.", 0);
-        addLine(p, "Atau salin file .iso ke folder ini, game berjalan otomatis setelah file terdeteksi:", 2);
-        addLine(p, base.getAbsolutePath(), 1);
+        addLine(p, "Atau salin file .iso ke folder ini, game berjalan otomatis setelah file terdeteksi:\n"
+                + base.getAbsolutePath(), 2);
         if (note != null) addLine(p, note, 2);
-        addButton(p, "PILIH FOLDER", false, v -> {
-            if (friendly) {
-                File fallback = fallbackBase();
-                if (!tryBootPersistedIso(fallback) && !tryBootIsoInBase(fallback)) {
-                    showPicker(fallback, null);
-                }
-            } else if (hasStorageAccess()) {
-                File f = friendlyBase();
-                if (!tryBootPersistedIso(f) && !tryBootIsoInBase(f)) showPicker(f, null);
-            } else {
-                showExplain(null);
-            }
-        });
+        addButton(p, "PILIH FOLDER", false, v -> pickFolder(base));
         addButton(p, "IMPOR", true, v -> pickIso(base));
     }
 

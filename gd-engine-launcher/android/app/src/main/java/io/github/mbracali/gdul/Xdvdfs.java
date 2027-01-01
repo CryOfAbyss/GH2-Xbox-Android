@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
 // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
-// Modified by CryOfAbyssTEAM on 2027-01-01: validasi ISO GH2 Xbox 360
-// (XDVDFS + title ID default.xex), cermin probe native iso_probe.cpp.
+// Modified by CryOfAbyssTEAM on 2027-01-01: validasi ISO GH2 Xbox 360 BETA2
+// (XDVDFS dicek dulu persis probe native iso_probe.cpp; partisi video
+// ISO9660 di awal ISO XGD tidak lagi menolak ISO Xbox 360 asli).
 package io.github.mbracali.gdul;
 
 import java.io.IOException;
@@ -37,15 +38,11 @@ final class Xdvdfs {
 
     static void openAndValidate(Source src) throws IOException {
         long length = src.length();
-        // ISO PS2 / ISO9660 biasa: tolak dengan sebab yang benar.
-        if (length >= 17 * SECTOR) {
-            byte[] pvd = read(src, 16 * SECTOR, 8);
-            if (pvd[0] == 1 && "CD001".equals(new String(pvd, 1, 5, StandardCharsets.US_ASCII))) {
-                throw new IsoException("ISO ini ISO PS2/ISO9660, bukan Xbox 360. "
-                        + "GH2 ini butuh ISO Guitar Hero II Xbox 360 (title ID "
-                        + REQUIRED_TITLE + "). ISO PS2 tidak bisa dipakai.");
-            }
-        }
+        // BETA2: XDVDFS dicek DULU, persis probe native (iso_probe.cpp
+        // probeDisc: probeXdvdfs lalu probeIso9660). ISO Xbox 360 XGD
+        // punya partisi video ISO9660 di awal (CD001 di sektor 16), jadi
+        // menolak CD001 duluan membuang ISO Xbox 360 asli yang di APK
+        // original bisa. Penolakan PS2 hanya sesudah XDVDFS tidak ada.
         for (long base : PARTITIONS) {
             if (base + 33 * SECTOR > length) continue;
             byte[] vd = read(src, base + 32 * SECTOR, 28);
@@ -65,7 +62,11 @@ final class Xdvdfs {
                 int off = todo.pop() * 4;
                 if (off + 14 > tree.length || !seen.add(off / 4)) continue;
                 int left = le16(tree, off), right = le16(tree, off + 2);
-                if (left == 0xFFFF) continue; // padding
+                if (left == 0xFFFF && right == 0xFFFF) continue; // padding
+                if (left == 0xFFFF) { // padding, anak kanan tetap dijelajahi
+                    if (right != 0) todo.push(right);
+                    continue;
+                }
                 int nameLen = tree[off + 13] & 0xFF;
                 if (off + 14 + nameLen > tree.length) continue;
                 String name = new String(tree, off + 14, nameLen, StandardCharsets.US_ASCII)
@@ -98,6 +99,15 @@ final class Xdvdfs {
                         + REQUIRED_TITLE + "). Pilih ISO Guitar Hero II Xbox 360 milikmu.");
             }
             return; // valid
+        }
+        // Tidak ada partisi XDVDFS: baru bedakan ISO PS2 supaya sebabnya jelas.
+        if (length >= 17 * SECTOR) {
+            byte[] pvd = read(src, 16 * SECTOR, 8);
+            if (pvd[0] == 1 && "CD001".equals(new String(pvd, 1, 5, StandardCharsets.US_ASCII))) {
+                throw new IsoException("ISO ini ISO PS2/ISO9660, bukan Xbox 360. "
+                        + "GH2 ini butuh ISO Guitar Hero II Xbox 360 (title ID "
+                        + REQUIRED_TITLE + "). ISO PS2 tidak bisa dipakai.");
+            }
         }
         throw new IsoException("File ini bukan ISO Xbox 360 (partisi XDVDFS tidak ditemukan). "
                 + "Yang dibutuhkan ISO Guitar Hero II Xbox 360 (title ID " + REQUIRED_TITLE

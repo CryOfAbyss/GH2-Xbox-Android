@@ -1,0 +1,110 @@
+# CHANGES.md — GH2 v0.0.1 BETA (CryOfAbyssTEAM)
+
+Based on Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine
+
+## 2027-01-01 — GH2 v0.0.1 BETA, delta dari Guitar Dream Engine
+
+Basis persis: Guitar Dream Universal Launcher **1.1.12**
+(`gd-engine-launcher/launcher-info.yaml`) + modul gd02 **1.1.12**
+(`gd-game-02/game-info.yaml`, `engine/CMakeLists.txt`). Sistem
+Android-nya sama persis GH1 v0.0.1 paten CryOfAbyssTEAM (repo GH1):
+gear transparan tanpa lingkaran tengah atas, panel besar
+Graphics/UI/Cheats/Credits bisa di-scroll, D-pad Up/Down kiri,
+START pojok kanan atas, opacity drag default 60%, Hyper
+Off/1.25/1.5/1.75/2, log kumplit satu file `Logs/log.txt`,
+langsung landscape tanpa loading card/daftar game, izin
+NANTI/IZINKAN teks utuh, signing stabil. Engine/gameplay/menu
+original gd02, Enhanced Settings bawaan, GAMEPADS, save format,
+dan renderer tidak diubah selain yang disebut di bawah. Tiap file
+berubah bertanda `Modified by CryOfAbyssTEAM on 2027-01-01: ...`
+di atasnya.
+
+### Dipotong (hanya file perlu, Android arm64 saja)
+
+- Repo ini hanya berisi `gd-engine-launcher/` (trim, tanpa modul
+  game lain), `gd-game-02/` (trim: README, game-info, engine
+  CMake/src/cmake/res icon+gear+font, build_android/build_common,
+  tests/ui_stubs, lisensi third_party), `LICENSE` +
+  `LICENSE-ADDITIONAL-TERMS.md`. Game gd-game-01/03..26, docs,
+  tools, dan sumber desktop-only tidak ikut; build yang didukung
+  repo ini Android arm64 saja.
+- `gd-engine-launcher/games.yaml`: hanya `gd-game-02`; signature
+  Xbox 360 (xdvdfs, title ID 415607E7) dari `game-info.yaml`-nya.
+- `gd-engine-launcher/scripts/build.sh` / `verify_bundle.sh`:
+  resep/cek modul game lain dibuang, tinggal gd-game-02 (+FFmpeg).
+
+### Langsung main, tanpa daftar game
+
+- `gd-engine-launcher/src/main.cpp`: Android auto-play
+  `gd-game-02` + exit-after.
+- `gd-engine-launcher/src/launcher.cpp`: tanpa flash daftar game;
+  ISO kosong = picker ISO langsung, dipilih = save + main langsung;
+  picker dibatalkan = dialog Indonesia (IMPOR LAGI / KELUAR);
+  judul GH2; satu log `Logs/log.txt`; landscape sejak frame pertama
+  (hint orientasi + window fullscreen non-resizable) dan tanpa
+  loading card launcher (langsung game, layar hitam saja).
+- `gd-engine-launcher/src/catalog.cpp`: scan ISO di folder
+  GH2-Xbox; ISO `content://` tersimpan tetap dipakai.
+- `gd-engine-launcher/src/module_host.cpp`: log game digabung
+  (append) ke satu `Logs/log.txt`.
+
+### Android shell + permission
+
+- Package `com.cryofabyssteam.gh2xbox`, label GH2, versionName
+  `v0.0.1 BETA`, arm64-v8a saja, langsung landscape, icon gambar
+  CryOfAbyssTEAM persis (`drawable-nodpi/ic_launcher_cover.jpg`).
+- Baru: `LauncherActivity.java` + `Xdvdfs.java`: panel Akses
+  Penyimpanan NANTI/IZINKAN, folder
+  `/storage/emulated/0/GH2-Xbox` (NANTI = folder aplikasi), panel
+  File Game Diperlukan PILIH FOLDER/IMPOR, validasi ISO Xbox 360
+  (partisi XDVDFS + default.xex title ID 415607E7; ISO PS2 ditolak
+  dengan pesan jelas), ISO dibaca langsung tanpa disalin, siap =
+  boot langsung tanpa panel, error = layar Indonesia detail.
+- `platform.cpp` + `sdk/gd_module_shim.cpp`: save/settings/config
+  di `/storage/emulated/0/GH2-Xbox/` bila folder itu benar-benar
+  bisa ditulis (probe file nyata), kalau tidak folder aplikasi.
+
+### Layout paten + gear kita
+
+- `gd-game-02/engine/src/input/input.{h,cpp}`: tombol Up/Down/Start
+  bawaan diganti layout paten persis: gear transparan tanpa
+  lingkaran tengah atas, D-pad Up/Down kiri, START pill pojok kanan
+  atas sejajar zona Pause Corner original. Lane touch lagu, meter,
+  swipe, dan shake whammy tetap upstream. Selama panel gear
+  terbuka sentuhan jadi tap panel/scroll/slider, bukan lane.
+- `gd-game-02/engine/src/app.cpp`: gear membuka panel kita —
+  **Graphics** (preset, Resolution 448p-2160p, Max FPS, AA, FSR,
+  HDR, efek venue, FPS Counter; besar, bisa di-scroll),
+  **UI** (Dpad Up/Down/Start On/Off + Opacity slider drag,
+  default On/60%), **Cheats** (7 cheat original GH2 yang ada di
+  modul: Unlock All, Air Guitar, Performance, Flaming Head,
+  Eyeball Head Crowd, Monkey Head Crowd — toggle cheat native
+  modul — plus Hyper Speed Off/1.25x/1.5x/1.75x/2x, 1.5x = cheat
+  native; Horse Head tidak ada di modul, tidak dipalsukan),
+  **Credits** (GH2 v0.0.1 BETA, CryOfAbyssTEAM + atribusi wajib).
+  Unlock All: peringatan save, tap On dua kali untuk aktif.
+  Log sesi kumplit (mulai/berkala 30 detik/panel ditutup/keluar
+  bersih: FPS rata-rata/terendah/sekarang, frame terburuk,
+  resolusi, Max FPS, window, refresh, GPU, setting Graphics/UI,
+  opacity, cheat aktif) ke satu `Logs/log.txt`.
+- `gd-game-02/engine/src/ui/enhanced_panel.cpp`: setting panel gear
+  (`ui_dpad_up/down`, `ui_start`, `ui_opacity`, `ui_preset`,
+  `cheat_hyper`) di enhanced.json yang sama; default Android
+  720p/60 FPS/FPS Counter On. Enhanced Settings bawaan tetap ada.
+- `gd-game-02/engine/src/ui/panels.cpp`: baris kredit GH2
+  v0.0.1 BETA CryOfAbyssTEAM di awal credits roll; credits
+  original utuh sesudahnya.
+- `gd-game-02/engine/CMakeLists.txt`: gear + font panel ter-embed
+  (`res/gh2_gear.png`, `res/gh2_font.ttf`, stb_truetype).
+
+### Build / signing
+
+- Workflow GitHub Actions Android-only arm64 (manual dispatch):
+  decode binary `.b64` + verifikasi SHA-256, build
+  `gd-engine-launcher/scripts/build.sh android`, audit APK
+  (package/versionName/label/arm64/tanpa .b64/data game, modul
+  gd-game-02 + FFmpeg ada), artifact `GH2-v0.0.1-BETA.apk`.
+- Signing stabil dari secret GitHub `GH2_KEYSTORE_BASE64` /
+  `GH2_KEYSTORE_PASSWORD` / `GH2_KEYSTORE_ALIAS`. Fallback debug
+  key hanya bila input `allow_debug_signing=true`, dengan
+  peringatan uninstall trap di log + ringkasan workflow.

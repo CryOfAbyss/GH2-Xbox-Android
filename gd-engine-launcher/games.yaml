@@ -1,0 +1,5 @@
+# Modified by CryOfAbyssTEAM on 2027-01-01: GH2 saja (gd-game-02, Xbox 360).
+# Guitar Dream Universal Launcher: the games it lists, in table order.
+# Each entry is the path, from the repository root, to a game's game-info.yaml.
+games:
+  - gd-game-02/game-info.yaml

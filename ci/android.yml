@@ -1,0 +1,209 @@
+name: Android
+
+# GH2 v0.0.1 BETA (versionName terkunci; versionCode internal saja naik).
+# Based on Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine
+# Android-only, arm64-v8a saja, manual dispatch saja.
+# Signing stabil: secret GH2_KEYSTORE_BASE64 / GH2_KEYSTORE_PASSWORD /
+# GH2_KEYSTORE_ALIAS. Fallback debug key hanya lewat input
+# allow_debug_signing=true, dengan peringatan uninstall trap.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: "Internal versionCode override (blank = derived from run number)"
+        required: false
+        type: string
+      allow_debug_signing:
+        description: "Allow debug-key fallback if GH2 signing secrets are missing (uninstall trap); release dispatch keeps this false"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VERSION_NAME: "v0.0.1 BETA"
+  ARTIFACT_APK: "GH2-v0.0.1-BETA.apk"
+  PACKAGE_ID: "com.cryofabyssteam.gh2xbox"
+  COMPILE_SDK: "36"
+  BUILD_TOOLS: "36.1.0"
+  NDK_VERSION: "28.2.13676358"
+  CMAKE_VERSION: "4.1.2"
+  JAVA_VERSION: "17"
+
+jobs:
+  build:
+    name: GH2 assembleRelease (arm64-v8a)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Decode binary assets (base64, SHA-256 verified)
+        run: bash scripts/decode-binaries.sh
+
+      - name: Resolve internal versionCode
+        id: version
+        env:
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_VERSION_CODE:-}" ]; then
+            VC="$INPUT_VERSION_CODE"
+          else
+            VC=$((100000 + GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT))
+          fi
+          case "$VC" in
+            ''|*[!0-9]*) echo "::error::versionCode must be a positive integer, got '$VC'"; exit 1;;
+          esac
+          [ "$VC" -gt 0 ] || { echo "::error::versionCode must be > 0"; exit 1; }
+          echo "version_code=$VC" >> "$GITHUB_OUTPUT"
+          echo "ORG_GRADLE_PROJECT_gh2VersionCode=$VC" >> "$GITHUB_ENV"
+          echo "versionName=$VERSION_NAME versionCode=$VC (internal only)"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Install pinned SDK / NDK / CMake
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -perm -u+x 2>/dev/null | sort | tail -n 1)"
+          fi
+          if [ -z "${SDKMANAGER:-}" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager not found under $SDK_ROOT/cmdline-tools"
+            exit 1
+          fi
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
+            "platform-tools" \
+            "platforms;android-${COMPILE_SDK}" \
+            "build-tools;${BUILD_TOOLS}" \
+            "ndk;${NDK_VERSION}" \
+            "cmake;${CMAKE_VERSION}"
+
+      - name: Resolve signing (GH2 secrets, debug fallback only if explicitly allowed)
+        env:
+          GH2_KEYSTORE_BASE64: ${{ secrets.GH2_KEYSTORE_BASE64 }}
+          GH2_KEYSTORE_PASSWORD: ${{ secrets.GH2_KEYSTORE_PASSWORD }}
+          GH2_KEYSTORE_ALIAS: ${{ secrets.GH2_KEYSTORE_ALIAS }}
+          ALLOW_DEBUG: ${{ inputs.allow_debug_signing }}
+        run: |
+          set -euo pipefail
+          if [ -n "${GH2_KEYSTORE_BASE64:-}" ] && [ -n "${GH2_KEYSTORE_PASSWORD:-}" ] && [ -n "${GH2_KEYSTORE_ALIAS:-}" ]; then
+            echo "::add-mask::$GH2_KEYSTORE_PASSWORD"
+            printf '%s' "$GH2_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/gh2-release.keystore"
+            chmod 600 "$RUNNER_TEMP/gh2-release.keystore"
+            {
+              echo "GDUL_RELEASE_KEYSTORE=$RUNNER_TEMP/gh2-release.keystore"
+              echo "GDUL_RELEASE_KEYSTORE_PASSWORD=$GH2_KEYSTORE_PASSWORD"
+              echo "GDUL_RELEASE_KEY_ALIAS=$GH2_KEYSTORE_ALIAS"
+              echo "GDUL_RELEASE_KEY_PASSWORD=$GH2_KEYSTORE_PASSWORD"
+              echo "GH2_SIGNING=stable"
+            } >> "$GITHUB_ENV"
+            echo "Signing: GH2 stable keystore from secrets"
+          elif [ "$ALLOW_DEBUG" = "true" ]; then
+            echo "::warning::GH2 signing secrets missing: DEBUG KEY fallback. UNINSTALL TRAP: this APK cannot be updated over by a stable-signed APK later; uninstall first (save in GH2-Xbox folder stays)."
+            {
+              echo "## WARNING: debug-key fallback"
+              echo ""
+              echo "GH2 signing secrets are missing, so this APK uses the Android debug key."
+              echo "**Uninstall trap:** a later stable-signed GH2 cannot install over this one; uninstall first (save/settings in the GH2-Xbox folder stay)."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "GH2_SIGNING=debug" >> "$GITHUB_ENV"
+          else
+            echo "::error::GH2 signing secrets missing (GH2_KEYSTORE_BASE64/GH2_KEYSTORE_PASSWORD/GH2_KEYSTORE_ALIAS). Set them in GitHub, or dispatch with allow_debug_signing=true knowing the uninstall trap."
+            exit 1
+          fi
+
+      - name: Build GH2 APK (launcher 1.1.12 + gd02 module, arm64)
+        env:
+          GDUL_ABI: arm64-v8a
+        run: |
+          set -euo pipefail
+          bash gd-engine-launcher/scripts/build.sh android --force 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Collect APK as GH2-v0.0.1-BETA.apk
+        run: |
+          set -euo pipefail
+          mapfile -t APKS < <(find gd-engine-launcher/local_builds -maxdepth 2 -name '*.apk' | sort)
+          if [ "${#APKS[@]}" -ne 1 ]; then
+            echo "::error::expected exactly 1 APK, found ${#APKS[@]}: ${APKS[*]:-none}"
+            exit 1
+          fi
+          mkdir -p dist
+          cp "${APKS[0]}" "dist/$ARTIFACT_APK"
+          sha256sum "dist/$ARTIFACT_APK" | tee dist/SHA256SUMS.txt
+          ls -lh "dist/$ARTIFACT_APK"
+
+      - name: APK content audit (arm64 only, no game data, no .b64)
+        run: |
+          set -euo pipefail
+          LISTING="$(unzip -l "dist/$ARTIFACT_APK")"
+          echo "$LISTING"
+          if printf '%s\n' "$LISTING" | grep -Eiq '\.(ark|iso|xex|milo|mogg)([[:space:]]|$)'; then
+            echo "::error::APK contains game-data files - refusing to publish"
+            exit 1
+          fi
+          if printf '%s\n' "$LISTING" | grep -Eq '\.b64([[:space:]]|$)'; then
+            echo "::error::APK contains .b64 transport files"
+            exit 1
+          fi
+          for f in lib/arm64-v8a/libmain.so lib/arm64-v8a/libSDL3.so lib/arm64-v8a/libgd-game-02.so lib/arm64-v8a/libavformat.so lib/arm64-v8a/libavcodec.so lib/arm64-v8a/libavutil.so; do
+            printf '%s\n' "$LISTING" | grep -Fq "$f" \
+              || { echo "::error::APK missing $f"; exit 1; }
+          done
+          if printf '%s\n' "$LISTING" | grep -Eq 'lib/(armeabi-v7a|x86|x86_64)/'; then
+            echo "::error::APK contains non-arm64 native libs (arm64-v8a only)"
+            exit 1
+          fi
+
+      - name: Verify signature and badging
+        run: |
+          set -euo pipefail
+          APKSIGNER="$ANDROID_SDK_ROOT/build-tools/${BUILD_TOOLS}/apksigner"
+          AAPT2="$ANDROID_SDK_ROOT/build-tools/${BUILD_TOOLS}/aapt2"
+          "$APKSIGNER" verify --verbose --print-certs "dist/$ARTIFACT_APK"
+          BADGING="$("$AAPT2" dump badging "dist/$ARTIFACT_APK")"
+          echo "$BADGING" | head -n 5
+          printf '%s\n' "$BADGING" | grep -Fq "package: name='$PACKAGE_ID'" \
+            || { echo "::error::package is not $PACKAGE_ID"; exit 1; }
+          printf '%s\n' "$BADGING" | grep -Fq "versionName='$VERSION_NAME'" \
+            || { echo "::error::versionName is not exactly '$VERSION_NAME'"; exit 1; }
+          printf '%s\n' "$BADGING" | grep -Fq "application-label:'GH2'" \
+            || { echo "::error::label is not GH2"; exit 1; }
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GH2-v0.0.1-BETA
+          path: |
+            dist/GH2-v0.0.1-BETA.apk
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build logs (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GH2-build-logs
+          path: |
+            ${{ runner.temp }}/build.log
+            gd-engine-launcher/logs/*.log
+          if-no-files-found: ignore
+          retention-days: 14

@@ -58,7 +58,7 @@ jobs:
           if [ -n "${INPUT_VERSION_CODE:-}" ]; then
             VC="$INPUT_VERSION_CODE"
           else
-            VC=$((10000 + GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT))
+            VC=$((100000 + GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT))
           fi
           case "$VC" in
             ''|*[!0-9]*) echo "::error::versionCode must be a positive integer, got '$VC'"; exit 1;;
@@ -119,10 +119,10 @@ jobs:
           elif [ "$ALLOW_DEBUG" = "true" ]; then
             echo "::warning::GH2 signing secrets missing: DEBUG KEY fallback. UNINSTALL TRAP: this APK cannot be updated over by a stable-signed APK later; uninstall first (save in GH2-Xbox folder stays)."
             {
-              echo "## WARNING: debug key fallback"
+              echo "## WARNING: debug-key fallback"
               echo ""
               echo "GH2 signing secrets are missing, so this APK uses the Android debug key."
-              echo "**Uninstall trap:** Later stable-signed GH2 cannot install over this one; uninstall first (saves/settings in the GH2-Xbox folder stay)."
+              echo "**Uninstall trap:** a later stable-signed GH2 cannot install over this one; uninstall first (save/settings in the GH2-Xbox folder stay)."
             } >> "$GITHUB_STEP_SUMMARY"
             echo "GH2_SIGNING=debug" >> "$GITHUB_ENV"
           else
@@ -135,12 +135,12 @@ jobs:
           GDUL_ABI: arm64-v8a
         run: |
           set -euo pipefail
-          bash gh-engine-launcher/scripts/build.sh android --force 2>&1 | tee "$RUNNER_TEMP/build.log"
+          bash gd-engine-launcher/scripts/build.sh android --force 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Collect APK as GH2-v0.0.1-BETA.apk
         run: |
           set -euo pipefail
-          mapfile -t APKS < <(find gh-engine-launcher/local-builds -maxdepth 2 -name '*.apk' | sort)
+          mapfile -t APKS < <(find gd-engine-launcher/local_builds -maxdepth 2 -name '*.apk' | sort)
           if [ "${#APKS[@]}" -ne 1 ]; then
             echo "::error::expected exactly 1 APK, found ${#APKS[@]}: ${APKS[*]:-none}"
             exit 1
@@ -155,15 +155,15 @@ jobs:
           set -euo pipefail
           LISTING="$(unzip -l "dist/$ARTIFACT_APK")"
           echo "$LISTING"
-          if printf '%s\n' "$LISTING" | grep -Eiq '\.(ark|bdx|cdx|mdl|dat|sd|image)([[:space:]]|$)'; then
+          if printf '%s\n' "$LISTING" | grep -Eiq '\.(ark|iso|xex|milo|mogg)([[:space:]]|$)'; then
             echo "::error::APK contains game-data files - refusing to publish"
             exit 1
           fi
-          if printf '%s\n' "$LISTING" | grep -Eiq '\.b64([[:space:]]|$)'; then
+          if printf '%s\n' "$LISTING" | grep -Eq '\.b64([[:space:]]|$)'; then
             echo "::error::APK contains .b64 transport files"
             exit 1
           fi
-          for f in lib/arm64-v8a/libmain.so lib/arm64-v8a/libSDL3.so lib/arm64-v8a/libgodot_game_02.so lib/arm64-v8a/libavformat.so lib/arm64-v8a/libavcodec.so lib/arm64-v8a/libavutil.so; do
+          for f in lib/arm64-v8a/libmain.so lib/arm64-v8a/libSDL3.so lib/arm64-v8a/libgd-game-02.so lib/arm64-v8a/libavformat.so lib/arm64-v8a/libavcodec.so lib/arm64-v8a/libavutil.so; do
             printf '%s\n' "$LISTING" | grep -Fq "$f" \
               || { echo "::error::APK missing $f"; exit 1; }
           done
@@ -183,7 +183,7 @@ jobs:
           printf '%s\n' "$BADGING" | grep -Fq "package: name='$PACKAGE_ID'" \
             || { echo "::error::package is not $PACKAGE_ID"; exit 1; }
           printf '%s\n' "$BADGING" | grep -Fq "versionName='$VERSION_NAME'" \
-            || { echo "::error::versionName is not exactly $VERSION_NAME"; exit 1; }
+            || { echo "::error::versionName is not exactly '$VERSION_NAME'"; exit 1; }
           printf '%s\n' "$BADGING" | grep -Fq "application-label:'GH2'" \
             || { echo "::error::label is not GH2"; exit 1; }
 
@@ -204,6 +204,6 @@ jobs:
           name: GH2-build-logs
           path: |
             ${{ runner.temp }}/build.log
-            gh-engine-launcher/logs/*.log
+            gd-engine-launcher/logs/*.log
           if-no-files-found: ignore
           retention-days: 14

@@ -1272,6 +1272,7 @@ void App::beginSong() {
         if (eventsParser_) eventsParser_->skipTo(beat);
     }
     input_.setInGame(true);
+    input_.setPaused(false);
     begun_ = true;
     // A song starts without a shot's PostProc or depth of field (rnd reset_postproc).
     canvas_.renderer().post().reset();
@@ -1346,6 +1347,7 @@ void App::endSong() {
     bot_.reset(), player_.reset(), bot2_.reset(), player2_.reset(), coopBand_.reset(), song_.reset(), pendingStream_.reset();
     info_ = nullptr;
     input_.setInGame(false);
+    input_.setPaused(false);
     paused_ = false;
     begun_ = false;
     if (!options_.song.empty()) running_ = false;  // --song: one song, then quit
@@ -1427,8 +1429,8 @@ void App::handleEvent(const SDL_Event& e) {
             } else if (e.button.button == SDL_BUTTON_LEFT) {
                 // Rect slider Opacity (tab UI baris ke-4): sama seperti
                 // syncGearSliderRect (kGearX/Y/W + gearTop/gearRowH).
-                const float sy = 21 + 75 + 47 + 3 * 113;
-                gearMouseSlider_ = gearTab_ == 1 && my >= sy && my < sy + 113 && mx >= 41 + 400 && mx <= 41 + 1198 - 100;
+                const float sy = 21 + 75 + 12 + 5 * 72;
+                gearMouseSlider_ = gearTab_ == 1 && my >= sy && my < sy + 72 && mx >= 41 + 400 && mx <= 41 + 1198 - 100;
                 gearTap(mx, my);
             }
         }
@@ -1630,6 +1632,8 @@ void App::playerAction(const InputEvent& a) {
     } else if (a.action == Action::Strum && a.down) {
         p->strum(t);
     } else if (a.action == Action::StarPower) {
+        if (a.down)
+            SDL_Log("touch star deploy ready=%d active=%d", p->starPowerReady() ? 1 : 0, p->starPowerActive() ? 1 : 0);
         p->starPowerEngage(a.down, t);  // Select / tilt (force_mercury): engaged while held
     } else if (a.action == Action::Whammy && !a.analog) {
         p->setWhammy(a.down);  // a key or button; an analog bar is sampled every frame
@@ -2094,6 +2098,9 @@ void App::frameUi() {
     // (Each mode's game_screen: modes.dta's quick play / career, practice, the tutorials.)
     const std::string screen = ui_->currentScreen();
     input_.setInGame(player_ && begun_ && !paused_ && (screen == "game_screen" || screen == "practice_game_screen" || screen == "tut_script_screen"));
+    // BETA8: pause menghormati lane yang tetap aktif di belakang panel,
+    // supaya tap pause jadi klik menu + tombol ACCEPT tampil.
+    input_.setPaused(player_ && begun_ && paused_ && (screen == "game_screen" || screen == "practice_game_screen" || screen == "tut_script_screen"));
     if (player_ && begun_) {
         const float t = songClock();
         updateSong(t);
@@ -2866,7 +2873,7 @@ bool App::importProgress(const std::string& file) {
 void App::applyEnhanced() {
     auto on = [&](const char* key) { return enhancedValue(key) == "on"; };
     fpsCounter_ = on("fps_counter");
-    input_.setUiButtons(on("ui_dpad_up"), on("ui_dpad_down"), on("ui_start"),
+    input_.setUiButtons(on("ui_dpad_up"), on("ui_dpad_down"), on("ui_start"), on("ui_select"), on("ui_accept"),
                         std::clamp(std::atoi(enhancedValue("ui_opacity").c_str()), 10, 100));
     audioOffsetMs_ = std::atoi(enhancedValue("audio_offset").c_str());
     videoOffsetMs_ = std::atoi(enhancedValue("video_offset").c_str());
@@ -3060,7 +3067,16 @@ void App::drawTouchButtons() {
             v.push_back({x1 + px, y1 + py, 0, 0, 0, c.r, c.g, c.b, c.a});
             v.push_back({x1 - px, y1 - py, 0, 0, 0, c.r, c.g, c.b, c.a});
         };
-        if (b.action == Action::Up || b.action == Action::Down) {
+        if (b.kind >= 2) {  // SELECT / ACCEPT persis preview, ikut Opacity
+            const float k = float(op) / 153.0f;  // preview digambar di Opacity 60%
+            auto alpha = [&](int a) { return uint8_t(std::clamp(int(a * k + 0.5f), 0, 255)); };
+            quad(b.x - b.w, b.y - b.h, b.x + b.w, b.y + b.h, {0, 0, 0, alpha(100)});
+            const SDL_Color rim{215, 220, 228, alpha(200)};
+            line(b.x - b.w, b.y - b.h, b.x + b.w, b.y - b.h, 1.5f, rim);
+            line(b.x - b.w, b.y + b.h, b.x + b.w, b.y + b.h, 1.5f, rim);
+            line(b.x - b.w, b.y - b.h, b.x - b.w, b.y + b.h, 1.5f, rim);
+            line(b.x + b.w, b.y - b.h, b.x + b.w, b.y + b.h, 1.5f, rim);
+        } else if (b.action == Action::Up || b.action == Action::Down) {
             const float s = 30;  // kotak D-pad preview
             quad(b.x - s, b.y - s, b.x + s, b.y + s, {20, 30, 50, uint8_t(op / 3)});
             const SDL_Color rim{255, 255, 255, uint8_t(op * 2 / 3)};
@@ -3083,6 +3099,11 @@ void App::drawTouchButtons() {
         }
         canvas_.draw(v.data(), v.size(), 0, Blend::Alpha);
         if (b.action == Action::Start) uiText(b.x, b.y, 20, {255, 255, 255, op}, "START", true);
+        if (b.kind >= 2) {
+            const float k = float(op) / 153.0f;
+            uiText(b.x, b.y, 20, {225, 230, 238, uint8_t(std::clamp(int(235 * k + 0.5f), 0, 255))},
+                   b.kind == 2 ? "SELECT" : "ACCEPT", true);
+        }
     }
 }
 
@@ -3145,10 +3166,10 @@ constexpr float kGearTabH = 75, kGearCloseW = 58;
 struct GearMetrics { float labelFs, chipFs, chipH, chipGap, chipPad, chipMinW; };
 GearMetrics gearMetrics(int tab) {
     if (tab == 0) return {27, 25, 48, 7, 23, 0};      // Graphics
-    if (tab == 1) return {35, 31, 64, 9, 37, 116};    // UI
+    if (tab == 1) return {27, 25, 48, 7, 46, 0};       // UI preview BETA8 (5 baris + Opacity)
     return {28, 27, 48, 8, 32, 100};                  // Cheats
 }
-float gearTop(int tab) { return kGearY + kGearTabH + (tab == 1 ? 47 : tab == 2 ? 15 : 12); }
+float gearTop(int tab) { return kGearY + kGearTabH + (tab == 2 ? 15 : 12); }  // UI top=108 preview BETA8
 struct GearChoice { const char* value; const char* label; };
 struct GearRow {
     const char* label;
@@ -3196,6 +3217,8 @@ const std::vector<GearRow>& gearRows(int tab) {
         {"Dpad Up", "ui_dpad_up", {}},
         {"Dpad Down", "ui_dpad_down", {}},
         {"Start", "ui_start", {}},
+        {"Select", "ui_select", {}},
+        {"Accept", "ui_accept", {}},
     };
     // 7 cheat original GH2 yang ada di modul (Horse Head tidak ada di
     // modul, tidak dipalsukan): 6 toggle cheat native + Hyper Speed.
@@ -3217,7 +3240,7 @@ const std::vector<GearRow>& gearRows(int tab) {
     static const std::vector<GearRow> kEmpty;
     return tab == 0 ? kGraphics : tab == 1 ? kUi : tab == 2 ? kCheats : kEmpty;
 }
-float gearRowH(int tab) { return tab == 0 ? 72 : tab == 1 ? 113 : 53; }  // Cheats 9 baris + catatan muat
+float gearRowH(int tab) { return tab == 2 ? 53 : 72; }  // UI 72 preview BETA8; Cheats 9 baris + catatan muat
 }  // namespace
 
 // Faktor Hyper Speed: cheat native modul (1.5x) menang bila aktif
@@ -3254,9 +3277,9 @@ void App::gearTap(float mx, float my) {
     const float rh = gearRowH(gearTab_);
     const float top = gearTop(gearTab_);
     if (my < top) return;
-    // Slider Opacity (tab UI, baris ke-4).
+    // Slider Opacity (tab UI, baris ke-6 sesudah Select/Accept BETA8).
     if (gearTab_ == 1) {
-        const float sy = top + 3 * rh;
+        const float sy = top + 5 * rh;
         if (my >= sy && my < sy + rh) {
             gearSliderDrag(mx);
             return;
@@ -3314,7 +3337,7 @@ void App::gearTap(float mx, float my) {
 }
 
 void App::gearSliderDrag(float mx) {
-    const float sx0 = kGearX + 473, sx1 = kGearX + kGearW - 173;
+    const float sx0 = kGearX + 430, sx1 = kGearX + kGearW - 190;  // preview BETA8
     int pct = int(std::clamp((mx - sx0) / (sx1 - sx0), 0.0f, 1.0f) * 90) + 10;
     if (pct != std::clamp(std::atoi(enhancedValue("ui_opacity").c_str()), 10, 100))
         setEnhancedValue("ui_opacity", std::to_string(pct));
@@ -3322,7 +3345,7 @@ void App::gearSliderDrag(float mx) {
 
 void App::syncGearSliderRect() {
     const float rh = gearRowH(1);
-    const float sy = gearTop(1) + 3 * rh;
+    const float sy = gearTop(1) + 5 * rh;
     input_.setPanelSliderRect(kGearX + 400, sy, kGearX + kGearW - 100, sy + rh,
                               gearOpen_ && gearTab_ == 1);
 }
@@ -3355,7 +3378,7 @@ void App::logSession(const char* why) {
             "res=%sp display=%s max_fps=%s window=%dx%d refresh=%.0fHz gpu=%s preset=%s aa=%s fsr=%s hdr=%s bloom=%s "
             "particles=%s bokeh=%s ssao=%s grain=%s chromatic=%s star_blur=%s more_lights=%s light_dust=%s "
             "grade=%s cinematic=%d sharpening=%s band_shadows=%d sharp_ui=%d no_shake=%d no_effects=%d fps_counter=%d "
-            "ui_up=%d ui_down=%d ui_start=%d opacity=%d cheats=%s",
+            "ui_up=%d ui_down=%d ui_start=%d ui_select=%d ui_accept=%d opacity=%d cheats=%s",
             why, secs, (unsigned long long)sessionFrames_, avg, sessionFps_, fpsMinWindow_, sessionWorstMs_,
             enhancedValue("internal_res").c_str(), enhancedValue("ui_display").c_str(),
             enhancedValue("max_fps").c_str(), winW, winH, refresh,
@@ -3372,6 +3395,7 @@ void App::logSession(const char* why) {
             enhancedValue("no_effects") == "on" ? 1 : 0,
             enhancedValue("fps_counter") == "on" ? 1 : 0, enhancedValue("ui_dpad_up") == "on" ? 1 : 0,
             enhancedValue("ui_dpad_down") == "on" ? 1 : 0, enhancedValue("ui_start") == "on" ? 1 : 0,
+            enhancedValue("ui_select") == "on" ? 1 : 0, enhancedValue("ui_accept") == "on" ? 1 : 0,
             std::clamp(std::atoi(enhancedValue("ui_opacity").c_str()), 10, 100), cheats.empty() ? "none" : cheats.c_str());
     lastSessionLogNs_ = nowNs;
 }
@@ -3416,7 +3440,7 @@ void App::drawGearPanel() {
             float y = top + float(i) * rh - scroll;
             if (y + rh < top || y > top + viewH) continue;
             if (i % 2 == 0)
-                canvas_.fillRect(kGearX + 15, y + 3, kGearW - (gearTab_ == 0 ? 48 : 30), rh - 6, {21, 31, 52, 255});
+                canvas_.fillRect(kGearX + 15, y + 3, kGearW - (gearTab_ == 2 ? 30 : 48), rh - 6, {21, 31, 52, 255});
             uiText(kGearX + 34, y + rh / 2, m.labelFs, {240, 245, 252, 255}, rows[i].label);
             std::vector<GearChoice> choices = rows[i].choices;
             std::string cur;
@@ -3443,16 +3467,16 @@ void App::drawGearPanel() {
                 cx += widths[k] + m.chipGap;
             }
         }
-        if (gearTab_ == 1) {  // Opacity slider besar preview
-            const float y = top + 3 * rh;
-            uiText(kGearX + 42, y + rh / 2, 35, {240, 245, 252, 255}, "Opacity");
-            const float sx0 = kGearX + 473, sx1 = kGearX + kGearW - 173;
+        if (gearTab_ == 1) {  // Opacity slider persis preview BETA8
+            const float y = top + 5 * rh;
+            uiText(kGearX + 34, y + rh / 2, 27, {240, 245, 252, 255}, "Opacity");
+            const float sx0 = kGearX + 430, sx1 = kGearX + kGearW - 190;
             const float pct = std::clamp(std::atoi(enhancedValue("ui_opacity").c_str()), 10, 100);
-            canvas_.fillRect(sx0, y + rh / 2 - 15, sx1 - sx0, 29, {34, 48, 74, 255});
+            canvas_.fillRect(sx0, y + rh / 2 - 9, sx1 - sx0, 18, {34, 48, 74, 255});
             const float fx = sx0 + (sx1 - sx0) * (pct - 10) / 90;
-            canvas_.fillRect(sx0, y + rh / 2 - 15, fx - sx0, 29, {47, 140, 255, 255});
-            canvas_.fillRect(fx - 27, y + rh / 2 - 27, 54, 54, {255, 255, 255, 255});
-            uiText(kGearX + kGearW - 42, y + rh / 2, 36, {240, 245, 252, 255},
+            canvas_.fillRect(sx0, y + rh / 2 - 9, fx - sx0, 18, {47, 140, 255, 255});
+            canvas_.fillRect(fx - 17, y + rh / 2 - 17, 34, 34, {255, 255, 255, 255});
+            uiText(kGearX + kGearW - 60, y + rh / 2, 27, {240, 245, 252, 255},
                    std::to_string(int(pct)) + "%", true);
         }
         // Tutup luapan baris setengah terlihat saat scroll (pengganti

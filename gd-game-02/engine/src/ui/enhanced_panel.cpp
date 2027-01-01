@@ -68,6 +68,8 @@ const std::vector<EnhancedSetting>& enhancedSettings() {
         {"ui_dpad_up", {"on", "off"}},
         {"ui_dpad_down", {"on", "off"}},
         {"ui_start", {"on", "off"}},
+        {"ui_select", {"on", "off"}},
+        {"ui_accept", {"on", "off"}},
         {"ui_opacity", {}, 10, 100},
         {"ui_preset", {"original", "budget", "steam_deck", "clean", "max_hd", "max_4k"}},
         {"ui_display", {"fullscreen", "original", "18_9"}},  // default Full Screen (BETA4); BETA6 16:9 -> 18:9
@@ -184,6 +186,7 @@ std::vector<std::pair<std::string, std::string>> enhancedProfile(bool deck) {
     d.erase("no_effects");
     for (const auto& [k, v] : Values{{"no_shaky_cam", "off"}, {"fps_counter", "off"},
                                      {"ui_dpad_up", "on"}, {"ui_dpad_down", "on"}, {"ui_start", "on"},
+                                     {"ui_select", "on"}, {"ui_accept", "on"},
                                      {"ui_opacity", "60"}, {"ui_preset", "original"}, {"ui_display", "fullscreen"},
                                      {"cheat_hyper", "off"},
                                      // Desktop: Linux, Windows, macOS.

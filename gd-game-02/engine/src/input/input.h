@@ -144,7 +144,13 @@ public:
     // In a song (the menus' one-press-from-two-devices filter is off, Enter
     // strums, Back pauses).
     void setInGame(bool on) { inGame_ = on; }
-    bool inGame() const { return inGame_ || lanes_[0].active || lanes_[1].active; }
+    // BETA8 akar pause: lane tetap aktif selama pause (track digambar di
+    // belakang panel), jadi inGame() harus menghormati pause — kalau
+    // tidak tap RESUME/QUIT berubah jadi fret dan tidak pernah sampai
+    // ke menu pause.
+    void setPaused(bool on) { paused_ = on; }
+    bool paused() const { return paused_; }
+    bool inGame() const { return !paused_ && (inGame_ || lanes_[0].active || lanes_[1].active); }
     // The analog whammy of player `player`'s pads (-1: any pad), 0 at rest ..
     // 1 fully pressed; the Whammy action still fires past a threshold.
     float whammyValue(int player = -1) const;
@@ -316,6 +322,8 @@ public:
         Action action;
         float x, y, r;
         bool gear = false;  // gear kita (bukan Action); tombol lain persis upstream
+        int kind = 0;       // BETA8: 2 = SELECT (Star Power), 3 = ACCEPT (Confirm pause)
+        float w = 0, h = 0; // setengah lebar/tinggi rect SELECT/ACCEPT (preview)
     };
     std::vector<TouchButton> touchButtons() const;
     // Gear kita: true sekali per tap gear; selama panelnya terbuka,
@@ -324,8 +332,8 @@ public:
     bool gearTapPending() const { return gearTap_; }
     void setGearPanelOpen(bool open) { gearOpen_ = open; }
     // Pengaturan UI kita (panel gear > UI): tampil/sembunyi + opacity.
-    void setUiButtons(bool up, bool down, bool start, int opacity) {
-        uiUp_ = up, uiDown_ = down, uiStart_ = start;
+    void setUiButtons(bool up, bool down, bool start, bool select, bool accept, int opacity) {
+        uiUp_ = up, uiDown_ = down, uiStart_ = start, uiSelect_ = select, uiAccept_ = accept;
         uiOpacity_ = opacity < 10 ? 10 : opacity > 100 ? 100 : opacity;
     }
     int uiOpacity() const { return uiOpacity_; }
@@ -472,7 +480,8 @@ private:
     // the pause corner (0 top right, 1 top left, 2 none).
     std::array<int, kTouchOptions> touchOpt_ = {0, 0, 1, 0};
     bool gearTap_ = false, gearOpen_ = false;
-    bool uiUp_ = true, uiDown_ = true, uiStart_ = true;
+    bool uiUp_ = true, uiDown_ = true, uiStart_ = true, uiSelect_ = true, uiAccept_ = true;
+    bool paused_ = false;  // BETA8: menu pause terbuka (ACCEPT + tap menu)
     int uiOpacity_ = 60;
     float panelScroll_ = 0;
     bool sliderActive_ = false;

@@ -2,6 +2,32 @@
 
 Based on Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine
 
+## 2027-01-02 — GH2 v0.0.1 BETA8: fix pause + bar skill, SELECT + ACCEPT
+
+Verdict NOTE 40 sesudah BETA7: menu pause dan bar skill masih sama
+sulitnya. Bedah log BETA7 menemukan akar sebenarnya: lane tetap aktif
+selama pause (track digambar di belakang panel pause), jadi input
+tetap menganggap "di lagu" dan tap RESUME/QUIT berubah jadi fret,
+tidak pernah sampai ke menu. Pelonggaran hitbox BETA5-BETA7 tidak
+akan terasa di pause karena jalurnya tidak dilewati. Ini warisan
+modul, fix-nya di sini. Not/lane saat lagu jalan tidak diganggu.
+
+- **Pause jadi menu lagi**: input menghormati pause, tap item pause
+  (RESUME/RESTART/AUDIO SETTINGS/VIDEO SETTINGS/QUIT) jadi klik menu
+  seperti menu biasa.
+- **SELECT di atas bar skill**: tombol SELECT tepat di atas Star
+  Power meter kanan bawah, pencet = deploy Star Power saat jari
+  nempel. Hanya tampil saat lagu jalan.
+- **ACCEPT saat pause**: tombol ACCEPT kanan bawah hanya muncul
+  saat menu pause terbuka, pencet = pilih item yang lagi highlight
+  (navigasi tetap D-pad Up/Down).
+- **Panel UI**: baris Select dan Accept On/Off di bawah Start, di
+  atas Opacity (default On, ikut Opacity), persis preview.
+- **Bar skill tidak dicuri lane**: rect meter persis gambarnya
+  dicek sebelum lane; di luar rect itu lane/not seperti semula.
+- **Log**: tap SELECT/ACCEPT dan status meter Star Power
+  (ready/active) tercatat di log yang sama.
+
 ## 2027-01-02 — GH2 v0.0.1 BETA7: pause menu + bar skill gampang dipencet, log touch
 
 Verdict NOTE 40 sesudah BETA6: semua item menu pause tetap sulit

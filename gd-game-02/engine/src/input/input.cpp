@@ -1471,6 +1471,11 @@ std::vector<Input::TouchButton> Input::touchButtons() const {
     if (uiUp_) b.push_back({Action::Up, 67, 287, 34});
     if (uiDown_) b.push_back({Action::Down, 67, 407, 34});
     if (uiStart_) b.push_back({Action::Start, 1194, 46, 42});
+    // BETA8 preview 2436x1080 -> menu 1280x720: SELECT 300x88 px di
+    // (1925,615) tepat di atas Star Power meter, hanya saat lagu jalan;
+    // ACCEPT 320x92 px di (2195,975), hanya saat menu pause terbuka.
+    if (uiSelect_ && inGame()) b.push_back({Action::StarPower, 1012, 410, 0, false, 2, 79, 29});
+    if (uiAccept_ && paused_) b.push_back({Action::Confirm, 1153, 650, 0, false, 3, 84, 31});
     return b;
 }
 
@@ -1572,7 +1577,8 @@ void Input::touchEvent(const SDL_TouchFingerEvent& f, bool down, std::vector<Inp
     // An on-screen button: held while the finger stays down. Gear kita
     // membuka panel; selama panel terbuka sentuhan lain jadi tap panel.
     for (const TouchButton& b : touchButtons())
-        if (std::hypot(mx - b.x, my - b.y) <= b.r * 1.3f) {
+        if (b.kind >= 2 ? (std::abs(mx - b.x) <= b.w + 8 && std::abs(my - b.y) <= b.h + 8)
+                        : std::hypot(mx - b.x, my - b.y) <= b.r * 1.3f) {
             if (b.gear) {
                 fg.button = -2, fg.done = true;
                 fingers_[f.fingerID] = fg;
@@ -1582,6 +1588,8 @@ void Input::touchEvent(const SDL_TouchFingerEvent& f, bool down, std::vector<Inp
             if (gearOpen_) break;
             fg.button = int(b.action);
             fingers_[f.fingerID] = fg;
+            if (b.kind == 2) SDL_Log("touch select %.0f %.0f deploy saat nempel", mx, my);
+            if (b.kind == 3) SDL_Log("touch accept %.0f %.0f pilih item pause", mx, my);
             return emit(out, b.action, true, ts, ControllerMode::Joypad, 0);
         }
     if (gearOpen_) {  // tap panel (diangkat = klik, seperti tap menu)
@@ -1605,6 +1613,15 @@ void Input::touchEvent(const SDL_TouchFingerEvent& f, bool down, std::vector<Inp
         emit(out, Action::Start, true, ts, ControllerMode::Joypad, 0);
         emit(out, Action::Start, false, ts, ControllerMode::Joypad, 0);
         return;
+    }
+    // BETA8 bar skill: rect meter persis gambarnya (kanan bawah, di atas
+    // ROCK) dicek sebelum lane, supaya tap bar tidak dicuri tangkapan
+    // lane kanan. Di luar rect ini lane/not persis seperti semula.
+    if (mx >= 900 && mx <= 1120 && my >= 440 && my <= 530) {
+        fg.starDown = true;
+        SDL_Log("touch star meter %.0f %.0f deploy saat nempel (rect bar)", mx, my);
+        fingers_[f.fingerID] = fg;
+        return emit(out, Action::StarPower, true, ts, ControllerMode::Joypad, 0);
     }
     // The nearest lane at the finger's height, within 0.6 of the lane spacing.
     float best = 1e9f;

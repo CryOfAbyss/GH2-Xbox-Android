@@ -112,20 +112,35 @@ void Renderer::shutdown() {
 void Renderer::pictureRect(int& x, int& y, int& w, int& h) const {
     int ww = 0, wh = 0;
     device_->drawableSize(ww, wh);
-    // Modified by CryOfAbyssTEAM on 2027-01-01 (BETA4 + Display):
-    // Full Screen tanpa bar hitam. Layar lebih lebar dari 16:9
-    // (NOTE 40 2436x1080) gambar memenuhi seluruh window: kamera 3D
-    // track/venue memakai aspect viewport ini sehingga FOV melebar
-    // (tidak melar), sedangkan canvas 2D/menu/HUD 1280x720
-    // direntangkan ke tepi layar. Original = tampilan modul asli dan
-    // 16:9 = rasio dikunci 16:9; gambar native GH2 Xbox 360 memang
-    // 16:9, jadi keduanya fit di tengah dengan bar hitam (di NOTE 40
-    // 1920x1080, bar 258 px tiap sisi). Layar lebih sempit dari 16:9
-    // tetap letterbox di semua mode.
+    // Modified by CryOfAbyssTEAM on 2027-01-01 (BETA4 + Display BETA5/BETA6):
+    // Original = tampilan modul asli, gambar native 16:9 fit di tengah
+    // dengan bar hitam (NOTE 40 2436x1080: 1920x1080, bar 258 px/sisi).
+    // 18:9 = rasio dikunci 18:9 fit di tengah, sedang di antara
+    // Original dan Full Screen (NOTE 40: 2160x1080, bar 138 px/sisi).
+    // Full Screen tanpa bar hitam: layar lebih lebar dari 16:9 gambar
+    // memenuhi seluruh window, kamera 3D track/venue memakai aspect
+    // viewport ini sehingga FOV melebar (tidak melar), canvas 2D
+    // menu/HUD 1280x720 direntangkan ke tepi layar. Panel gear TIDAK
+    // ikut rect ini (panelRect selalu 16:9 asli, BETA6). Layar lebih
+    // sempit dari rasio mode tetap letterbox.
     if (displayMode_ == DisplayMode::FullScreen && ww * int(kLogicalH) >= wh * int(kLogicalW)) {
         x = 0, y = 0, w = std::max(1, ww), h = std::max(1, wh);
         return;
     }
+    if (displayMode_ == DisplayMode::EighteenNine) {
+        w = std::max(1, std::min(ww, 2 * wh));
+        h = std::max(1, w / 2);
+        if (h > wh) h = std::max(1, wh), w = std::max(1, 2 * h);
+        x = (ww - w) / 2;
+        y = (wh - h) / 2;
+        return;
+    }
+    panelRect(x, y, w, h);
+}
+
+void Renderer::panelRect(int& x, int& y, int& w, int& h) const {
+    int ww = 0, wh = 0;
+    device_->drawableSize(ww, wh);
     const float scale = std::min(ww / kLogicalW, wh / kLogicalH);
     w = std::max(1, int(kLogicalW * scale));
     h = std::max(1, int(kLogicalH * scale));

@@ -19,8 +19,10 @@
 namespace gfx {
 
 // Modified by CryOfAbyssTEAM on 2027-01-01: pilihan Display panel gear
-// Original / 16:9 / Full Screen.
-enum class DisplayMode { Original, SixteenNine, FullScreen };
+// Original / 18:9 / Full Screen (BETA6; 16:9 sama persis Original
+// karena gambar native GH2 Xbox 360 memang 16:9, jadi diganti 18:9
+// yang sedang di antara Original dan Full Screen).
+enum class DisplayMode { Original, EighteenNine, FullScreen };
 
 class Renderer {
 public:
@@ -43,6 +45,10 @@ public:
     void endFrame();
     // The 16:9 picture in window pixels (origin top-left).
     void pictureRect(int& x, int& y, int& w, int& h) const;
+    // Modified by CryOfAbyssTEAM on 2027-01-01 (BETA6): rect panel gear
+    // selalu 16:9 asli fit di tengah, di mode Display apa pun, supaya
+    // panel tidak ikut melebar/melar di 18:9 dan Full Screen.
+    void panelRect(int& x, int& y, int& w, int& h) const;
     void setDisplayMode(DisplayMode mode) { displayMode_ = mode; }
     DisplayMode displayMode() const { return displayMode_; }
     // The picture as an RGBA32 surface (screenshots; synchronous).

@@ -688,17 +688,26 @@ int App::run() {
     input_.setTouchToMenu([this](float nx, float ny, float& mx, float& my) {
         int ww = 0, wh = 0;
         SDL_GetWindowSize(window_, &ww, &wh);
-        // Display Full Screen: sumbu x mengikuti gambar yang memenuhi
-        // window; Original/16:9: x letterbox di tengah (pictureRect).
-        // Pemetaan not/lane sendiri tidak diubah, hanya koordinatnya
-        // mengikuti tempat gambar tampil.
-        const float sx = std::max(1e-4f, float(ww) / 1280.0f), sy = std::max(1e-4f, float(wh) / 720.0f);
-        const float scale = std::min(sx, sy);
-        const bool full = canvas_.renderer().displayMode() == gfx::DisplayMode::FullScreen &&
-                          float(ww) * 720.0f >= float(wh) * 1280.0f;
-        mx = full ? nx * 1280.0f
-                  : (nx * float(ww) - (float(ww) - 1280.0f * scale) * 0.5f) / scale;
-        my = (ny * float(wh) - (float(wh) - 720.0f * scale) * 0.5f) / scale;
+        // Rect gambar mengikuti mode Display (pictureRect): Original
+        // 16:9 fit, 18:9 fit, Full Screen memenuhi window. Selama
+        // panel gear terbuka rect-nya selalu 16:9 asli (panelRect,
+        // BETA6 panel tidak ikut melebar), jadi sentuh panel kena
+        // persis tempat tampilnya. Pemetaan not/lane sendiri tidak
+        // diubah, hanya koordinatnya mengikuti tempat gambar tampil.
+        float rx = 0, ry = 0, rw = float(ww), rh = float(wh);
+        const float scale = std::min(float(ww) / 1280.0f, float(wh) / 720.0f);
+        const gfx::DisplayMode mode = canvas_.renderer().displayMode();
+        if (gearOpen_ || mode == gfx::DisplayMode::Original ||
+            (mode == gfx::DisplayMode::FullScreen && float(ww) * 720.0f < float(wh) * 1280.0f)) {
+            rw = 1280.0f * scale, rh = 720.0f * scale;
+            rx = (float(ww) - rw) * 0.5f, ry = (float(wh) - rh) * 0.5f;
+        } else if (mode == gfx::DisplayMode::EighteenNine) {
+            rw = std::min(float(ww), 2.0f * float(wh)), rh = rw * 0.5f;
+            if (rh > float(wh)) rh = float(wh), rw = 2.0f * rh;
+            rx = (float(ww) - rw) * 0.5f, ry = (float(wh) - rh) * 0.5f;
+        }
+        mx = rw > 0 ? (nx * float(ww) - rx) / rw * 1280.0f : 0;
+        my = rh > 0 ? (ny * float(wh) - ry) / rh * 720.0f : 0;
     });
     std::string error;
     if (!window_ || !canvas_.init(window_, error)) {
@@ -1410,11 +1419,8 @@ void App::handleEvent(const SDL_Event& e) {
         if (scale > 0) {
             const float wx = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? e.button.x : e.motion.x;
             const float wy = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? e.button.y : e.motion.y;
-            // Display Full Screen: x lebar penuh; Original/16:9 letterbox.
-            const bool full = canvas_.renderer().displayMode() == gfx::DisplayMode::FullScreen &&
-                              float(ww) * 720.0f >= float(wh) * 1280.0f && ww > 0;
-            const float mx = full ? wx / float(ww) * 1280.0f
-                                  : (wx - (float(ww) - 1280.0f * scale) * 0.5f) / scale;
+            // Panel gear selalu rect 16:9 asli (BETA6), mouse mengikuti.
+            const float mx = (wx - (float(ww) - 1280.0f * scale) * 0.5f) / scale;
             const float my = (wy - (float(wh) - 720.0f * scale) * 0.5f) / scale;
             if (e.type == SDL_EVENT_MOUSE_MOTION) {
                 if (gearMouseSlider_) gearSliderDrag(mx);
@@ -1438,11 +1444,20 @@ void App::handleEvent(const SDL_Event& e) {
         SDL_GetWindowSize(window_, &ww, &wh);
         const float scale = std::min(float(ww) / 1280.0f, float(wh) / 720.0f);
         if (scale <= 0) return;
-        const bool full = canvas_.renderer().displayMode() == gfx::DisplayMode::FullScreen &&
-                          float(ww) * 720.0f >= float(wh) * 1280.0f && ww > 0;
-        const float mx = full ? wx / float(ww) * 1280.0f
-                              : (wx - (float(ww) - 1280.0f * scale) * 0.5f) / scale,
-                    my = (wy - (float(wh) - 720.0f * scale) * 0.5f) / scale;
+        // Mouse menu mengikuti rect gambar mode Display (pictureRect).
+        float rx = 0, ry = 0, rw = float(ww), rh = float(wh);
+        const gfx::DisplayMode mode = canvas_.renderer().displayMode();
+        if (mode == gfx::DisplayMode::Original ||
+            (mode == gfx::DisplayMode::FullScreen && float(ww) * 720.0f < float(wh) * 1280.0f)) {
+            rw = 1280.0f * scale, rh = 720.0f * scale;
+            rx = (float(ww) - rw) * 0.5f, ry = (float(wh) - rh) * 0.5f;
+        } else if (mode == gfx::DisplayMode::EighteenNine) {
+            rw = std::min(float(ww), 2.0f * float(wh)), rh = rw * 0.5f;
+            if (rh > float(wh)) rh = float(wh), rw = 2.0f * rh;
+            rx = (float(ww) - rw) * 0.5f, ry = (float(wh) - rh) * 0.5f;
+        }
+        const float mx = rw > 0 ? (wx - rx) / rw * 1280.0f : 0,
+                    my = rh > 0 ? (wy - ry) / rh * 720.0f : 0;
         if (menuMouseAllowed()) mouseMovedMs_ = double(SDL_GetTicksNS()) / 1e6;
         menuMouse(mx, my, !click ? 0 : e.button.button == SDL_BUTTON_LEFT ? 1 : 3);
     } else if (ui_ && e.type == SDL_EVENT_MOUSE_WHEEL && e.wheel.which != SDL_TOUCH_MOUSEID && e.wheel.y != 0 && enhancedValue("mouse") != "off") {
@@ -2851,7 +2866,7 @@ void App::applyEnhanced() {
     if (player2_) player2_->setCalibrationMs(calibrationMs());
     // Display panel gear berlaku langsung (pictureRect frame berikut).
     canvas_.renderer().setDisplayMode(enhancedValue("ui_display") == "original" ? gfx::DisplayMode::Original
-                                      : enhancedValue("ui_display") == "16_9"  ? gfx::DisplayMode::SixteenNine
+                                      : (enhancedValue("ui_display") == "18_9" || enhancedValue("ui_display") == "16_9") ? gfx::DisplayMode::EighteenNine
                                                                                : gfx::DisplayMode::FullScreen);
     gfx::RenderDevice& dev = canvas_.renderer().device();
     dev.setInternalHeight(std::clamp(std::atoi(enhancedValue("internal_res").c_str()), 0, 4320));
@@ -3139,7 +3154,7 @@ const std::vector<GearRow>& gearRows(int tab) {
                                  {"clean", "Clean"}, {"max_hd", "Max HD"}, {"max_4k", "Max 4K"}}},
         {"Resolution", "internal_res", {{"448", "448p"}, {"480", "480p"}, {"720", "720p"}, {"800", "800p"},
                                         {"900", "900p"}, {"1080", "1080p"}, {"1440", "1440p"}, {"2160", "2160p"}}},
-        {"Display", "ui_display", {{"original", "Original"}, {"16_9", "16:9"}, {"fullscreen", "Full Screen"}}},
+        {"Display", "ui_display", {{"original", "Original"}, {"18_9", "18:9"}, {"fullscreen", "Full Screen"}}},
         {"Max FPS", "max_fps", {{"60", "60"}, {"120", "120"}, {"144", "144"}, {"240", "240"}, {"unlimited", "Unlimited"}}},
         {"Anti-Aliasing", "antialiasing", {{"none", "None"}, {"fxaa", "FXAA"}, {"ssaa", "SSAA 2x"}, {"taa", "TAA"}}},
         {"AI Upscaling (FSR)", "ai_upscaling", {{"none", "None"}, {"fsr1", "FSR 1"}}},
@@ -3356,6 +3371,16 @@ void App::logSession(const char* why) {
 void App::drawGearPanel() {
     canvas_.flush();
     canvas_.fillRect(0, 0, kScreenW, kScreenH, {0, 0, 0, 150});
+    canvas_.flush();
+    // BETA6: panel gear selalu digambar di rect 16:9 asli (panelRect),
+    // tidak ikut melebar/melar mengikuti mode Display 18:9/Full Screen.
+    // Dim di atas tetap memenuhi gambar game. Viewport dikembalikan ke
+    // pictureRect di akhir fungsi (FPS counter sesudahnya seperti semula).
+    {
+        int px = 0, py = 0, pw = 0, ph = 0;
+        canvas_.renderer().panelRect(px, py, pw, ph);
+        canvas_.renderer().device().setViewport(px, py, pw, ph);
+    }
     canvas_.fillRect(kGearX, kGearY, kGearW, kGearH, {15, 22, 38, 252});
     if (gearTab_ == 3) {
         float yy = kGearY + 137;
@@ -3450,6 +3475,10 @@ void App::drawGearPanel() {
                i == gearTab_ ? SDL_Color{240, 245, 252, 255} : SDL_Color{165, 180, 202, 255}, kTabs[i], true);
     }
     uiText(kGearX + kGearW - kGearCloseW / 2, kGearY + kGearTabH / 2, 31, {248, 113, 113, 255}, "X", true);
+    canvas_.flush();
+    int px = 0, py = 0, pw = 0, ph = 0;
+    canvas_.renderer().pictureRect(px, py, pw, ph);
+    canvas_.renderer().device().setViewport(px, py, pw, ph);
 }
 
 

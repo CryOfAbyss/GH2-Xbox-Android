@@ -70,7 +70,7 @@ const std::vector<EnhancedSetting>& enhancedSettings() {
         {"ui_start", {"on", "off"}},
         {"ui_opacity", {}, 10, 100},
         {"ui_preset", {"original", "budget", "steam_deck", "clean", "max_hd", "max_4k"}},
-        {"ui_display", {"fullscreen", "original", "16_9"}},  // default Full Screen (BETA4)
+        {"ui_display", {"fullscreen", "original", "18_9"}},  // default Full Screen (BETA4); BETA6 16:9 -> 18:9
         {"cheat_hyper", {"off", "1.25x", "1.5x", "1.75x", "2x"}},
         {"video_offset", {}, -300, 500},
     };
@@ -163,6 +163,7 @@ void migrateEnhanced(Json& e) {
     map("chromatic", {{"on", "medium"}, {"off", "none"}});
     map("ssao", {{"on", "medium"}, {"off", "none"}});
     map("star_blur", {{"high", "strong"}});
+    map("ui_display", {{"16_9", "18_9"}});  // BETA6: pilihan tengah diganti 18:9
     map("more_lights", {{"off", "none"}, {"subtle", "1.5x"}, {"strong", "2x"}});
     map("light_dust", {{"on", "1.5x"}, {"off", "none"}});
     // XInput and Rock Band guitars are always on now; Ground Fog and Light

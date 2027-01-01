@@ -2,6 +2,31 @@
 
 Based on Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine
 
+## 2027-01-01 — GH2 v0.0.1 BETA6: Display Original / 18:9 / Full Screen, panel tidak ikut melebar
+
+Verdict NOTE 40 sesudah BETA5: Original sama 16:9 ternyata sama
+persis (gambar native GH2 Xbox 360 memang 16:9), dan di Full Screen
+panel gear ikut melebar/melar. Order user: jadi Original, 18:9,
+Full Screen; panel jangan ikut melebar. Preview panel Graphics
+2436x1080: `preview/gh2-beta6-panel-preview.png` (game Full Screen
+penuh tepi, panel di tengah ukuran asli, chip Display Original /
+18:9 / Full Screen).
+
+- **Original**: tampilan modul asli, gambar native 16:9 fit di
+  tengah dengan bar hitam (NOTE 40: 1920x1080, bar 258 px/sisi).
+- **18:9** (baru, menggantikan 16:9): rasio dikunci 18:9 fit di
+  tengah, sedang di antara Original dan Full Screen, lebih lebar
+  dari Original (NOTE 40: 2160x1080, bar 138 px/sisi). Pilihan
+  tersimpan lama `16_9` dimigrasi ke `18_9`.
+- **Full Screen** (default): gambar memenuhi window, FOV 3D
+  melebar, seperti BETA4/BETA5.
+- **Panel gear tidak ikut melebar**: panel selalu digambar di rect
+  16:9 asli fit di tengah (`panelRect`) di ketiga mode, ukuran dan
+  bentuk sama seperti Original; dim latar tetap memenuhi gambar
+  game. Sentuh/mouse panel mengikuti rect panel itu, sentuh/mouse
+  menu mengikuti rect gambar mode Display. Logika not/lane,
+  judgment, dan hit window tidak diubah.
+
 ## 2027-01-01 — GH2 v0.0.1 BETA5: menu + Star Power gampang dipencet, Autoplay mengikuti Hyper 2x, pengaturan Display
 
 Order user sesudah BETA4 fullscreen: kasih pengaturannya di panel,

@@ -214,6 +214,11 @@ public:
     // click selects it; the help bar's items act as their buttons; the
     // port's screens hit-test their own rows. True when something was hit.
     bool mouse(float x, float y, bool click);
+    // BETA6: klik yang datang saat transisi layar (Out/In masing-masing
+    // 500 ms) dulu hilang diam-diam; sekarang diantre (yang terakhir
+    // saja) dan dijalankan sesudah draw frame Idle pertama, saat hit
+    // layar baru sudah ada. App memanggil ini sesudah draw().
+    void flushPendingClick();
     // The wheel: one Up (-1) or Down (+1) press.
     void wheel(int dir);
     // After a wheel step, hover waits until the pointer really moves (more
@@ -221,6 +226,9 @@ public:
     // row under it again and undo the scroll (#51).
     float mouseX_ = -1e9f, mouseY_ = -1e9f, wheelX_ = 0, wheelY_ = 0;
     bool wheelHold_ = false;
+    bool pendingClick_ = false;
+    float pendingClickX_ = 0, pendingClickY_ = 0;
+    double pendingClickUntilMs_ = 0;
     static constexpr float kWheelHoverSlack = 24;
     // Turns a cheat on or off as its button code does (Enhanced Options).
     void setCheat(const std::string& id, bool on);

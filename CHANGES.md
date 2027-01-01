@@ -2,7 +2,33 @@
 
 Based on Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine
 
-## 2027-01-01 — GH2 v0.0.1 BETA6: Display Original / 18:9 / Full Screen, panel tidak ikut melebar
+## 2027-01-01 — GH2 v0.0.1 BETA6: Display Original / 18:9 / Full Screen, panel tidak ikut melebar, touch menu + Star Power fix kedua
+
+Verdict NOTE 40 sesudah BETA5: touch menu (Enter/Exit dan lainnya)
+dan jurus/Star Power masih belum fix. Audit lebih dalam: BETA5 hanya
+melonggarkan batas geser (56 unit) dan pad hit, tapi tiga akar lain
+tetap ada — (1) transisi layar menu Out+In masing-masing 500 ms dan
+klik yang datang di situ hilang diam-diam, (2) klik menu hanya di
+titik mendarat dan batal di atas batas geser, (3) zona tap Star Power
+BETA5 sebagian besar tertutup tangkapan lane 0,6 jarak lane, jadi tap
+jurus sering jadi fret atau tidak terjadi apa-apa. Not/lane tidak
+diganggu sama sekali.
+
+- **Klik saat transisi diantre**: klik menu yang datang saat layar
+  berpindah dijalankan sesudah transisi selesai (yang terakhir saja,
+  kedaluwarsa 2,5 detik), bukan hilang.
+- **Tap menu tanpa batas geser**: drag satu jari di menu tidak punya
+  fungsi lain; tap mencoba titik mendarat dulu, titik jari diangkat
+  kalau meleset. Swipe dua jari tetap bukan klik, panel gear tetap
+  aturan lama (drag scroll bukan tap).
+- **Pad hit diperlebar**: item menu 44x30 unit (dulu 24x16), help bar
+  Enter/Exit pad kanan 28 / vertikal 30 dan item bertumpuk
+  dimenangkan pusat terdekat, bukan yang pertama di daftar.
+- **Star Power tap di mana pun di luar lane**: jari yang mendarat di
+  luar lane saat lagu adalah tap jurus saat diangkat (geser sampai
+  90 unit), termasuk sambil jari lain menahan fret. Bertindak saat
+  diangkat supaya swipe dua jari (pause/Star) tidak deploy duluan.
+  Lane/not, judgment, dan hit window tidak diubah.
 
 Verdict NOTE 40 sesudah BETA5: Original sama 16:9 ternyata sama
 persis (gambar native GH2 Xbox 360 memang 16:9), dan di Full Screen

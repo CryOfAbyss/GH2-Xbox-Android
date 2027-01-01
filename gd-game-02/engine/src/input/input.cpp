@@ -97,15 +97,16 @@ constexpr float kPauseX0 = 1160, kPauseY1 = 110;
 // tidak lagi membatalkan.
 constexpr float kMeterX0 = 820, kMeterX1 = 1280, kMeterY0 = 380;
 constexpr float kMeterLeftX1 = 300;
+// BETA6: tap Star Power di luar lane boleh geser sejauh ini sebelum
+// diangkat (swipe dua jari ambangnya 60 dan dicek duluan di lift).
+constexpr float kStarSlide = 90;
 constexpr uint64_t kChordNs = 30000000;   // fingers this close strum once
 constexpr uint64_t kTwoFingerNs = 250000000;
 constexpr uint64_t kStarTapNs = 400000000;  // BETA5: tap dua jari Star Power boleh mendarat sejauh ini
 constexpr float kSlide = 22;              // a finger that moves farther slides (no tap)
-// BETA5: tap menu lebih longgar dari kSlide. Menu bertindak saat jari
-// diangkat (note bertindak saat nempel), jadi geseran alami jari waktu
-// diangkat tidak boleh membatalkan tap; 56 unit tetap di bawah ambang
-// swipe dua jari (kSwipe 60), jadi swipe Up/Down menu tidak jadi klik.
-constexpr float kMenuSlide = 56;
+// BETA6: batas geser tap menu dicabut (BETA5: 56 unit, masih batal
+// diam-diam); drag satu jari di menu tidak punya fungsi lain, swipe
+// dua jari tetap dibedakan di lift handler.
 constexpr float kSwipe = 60;              // a two-finger swipe moves both fingers this far up or down
 // [I] The on-screen buttons sit at the right edge, where the menus have the
 // least to show (menu units); the song's pause button in the pause corner.
@@ -1514,6 +1515,7 @@ void Input::touchEvent(const SDL_TouchFingerEvent& f, bool down, std::vector<Inp
         // With its partner finger (landed together, not on a lane or button):
         // both slid the same way up or down -> a swipe; neither slid -> in a
         // song, a two-finger tap (Star Power).
+        bool swiped = false;
         for (auto& [id, o] : fingers_) {
             // BETA5: di lagu, pasangan tap dua jari Star Power tidak wajib
             // ditandai multi dan boleh mendarat sampai 400 ms terpisah
@@ -1525,31 +1527,39 @@ void Input::touchEvent(const SDL_TouchFingerEvent& f, bool down, std::vector<Inp
             if (std::abs(dy) > kSwipe && std::abs(ody) > kSwipe && (dy < 0) == (ody < 0) && std::abs(dy) > std::abs(fg.mx - fg.x0)) {
                 touchGesture(dy < 0, game, ts, out);
                 o.done = true;
-            } else if (game && std::abs(fg.mx - fg.x0) <= kMenuSlide && std::abs(dy) <= kMenuSlide &&
-                       std::abs(o.mx - o.x0) <= kMenuSlide && std::abs(ody) <= kMenuSlide) {
-                // BETA5: geseran alami sampai 56 unit tidak lagi membatalkan
-                // tap dua jari (dulu >22 unit batal diam-diam); swipe dua
-                // jari tetap menang karena ambangnya 60 dan dicek duluan.
-                emit(out, Action::StarPower, true, ts, ControllerMode::Joypad, 0);
-                emit(out, Action::StarPower, false, ts, ControllerMode::Joypad, 0);
-                o.done = true;
+                swiped = true;
             }
             break;
         }
-        // The menus: a finger that did not slide far is a click where it
-        // landed. BETA5: jari kedua yang ikut nempel (multi) tidak lagi
-        // membatalkan tap menu — tap pertama yang bertindak, pasangannya
-        // ditandai selesai supaya tidak klik dua kali; swipe dua jari
-        // tetap aman karena geserannya melewati kMenuSlide. Panel gear
-        // tetap aturan lama (drag scroll bukan tap).
-        const bool menuTap = !game && !gearOpen_ && std::abs(fg.mx - fg.x0) <= kMenuSlide &&
-                             std::abs(fg.my - fg.y0) <= kMenuSlide;
-        if (menuTap) {
+        // BETA6 Star Power: jari yang mendarat di luar lane (di mana pun,
+        // bukan cuma zona meter sempit BETA5 yang sebagian besar tertutup
+        // tangkapan lane 0,6 jarak lane) adalah tap jurus saat diangkat,
+        // asal tidak berubah jadi swipe dua jari. Bertindak saat diangkat
+        // (bukan saat nempel) supaya swipe dua jari untuk pause/Star
+        // tidak ikut deploy duluan. Jari di lane/not tidak disentuh sama
+        // sekali: fret tetap dicek duluan saat mendarat.
+        if (game && fg.starTap && !swiped && std::abs(fg.mx - fg.x0) <= kStarSlide &&
+            std::abs(fg.my - fg.y0) <= kStarSlide) {
+            emit(out, Action::StarPower, true, ts, ControllerMode::Joypad, 0);
+            emit(out, Action::StarPower, false, ts, ControllerMode::Joypad, 0);
+            for (auto& [id, o] : fingers_)
+                if (o.starTap && o.fret < 0 && o.button < 0) o.done = true;
+            return;
+        }
+        // The menus: a tap is a click where it landed. BETA6: batas geser
+        // tap menu dicabut (drag satu jari di menu tidak punya fungsi
+        // lain; BETA5 masih membatalkan diam-diam di atas 56 unit dan
+        // klik hanya di titik mendarat). Tap membawa titik mendarat +
+        // titik angkat, App mencoba keduanya. Swipe dua jari tetap
+        // bukan klik (swiped di atas, pasangan ditandai done). Jari
+        // kedua yang ikut nempel tidak membatalkan tap pertama. Panel
+        // gear tetap aturan lama (drag scroll bukan tap).
+        if (!game && !gearOpen_ && !swiped) {
             for (auto& [id, o] : fingers_)
                 if (o.multi && o.fret < 0 && o.button < 0) o.done = true;
-            menuTaps_.push_back({fg.x0, fg.y0});
+            menuTaps_.push_back({fg.x0, fg.y0, fg.mx, fg.my});
         } else if (gearOpen_ && !fg.multi && !fg.moved) {
-            menuTaps_.push_back({fg.x0, fg.y0});
+            menuTaps_.push_back({fg.x0, fg.y0, fg.mx, fg.my});
         }
         return;
     }
@@ -1619,15 +1629,14 @@ void Input::touchEvent(const SDL_TouchFingerEvent& f, bool down, std::vector<Inp
         fingers_[f.fingerID] = fg;
         return;
     }
-    // Off the lanes: a tap on the Star Power meter deploys at once.
-    // BETA5: zona bawah kiri/kanan di luar lane, jari kedua tidak
-    // membatalkan (pasangan yang masih nempel ditandai done di lift,
-    // jadi tidak deploy dua kali).
-    if (my >= kMeterY0 && ((mx >= kMeterX0 && mx <= kMeterX1) || mx <= kMeterLeftX1)) {
-        emit(out, Action::StarPower, true, ts, ControllerMode::Joypad, 0);
-        emit(out, Action::StarPower, false, ts, ControllerMode::Joypad, 0);
-        fg.done = true;
-    }
+    // Off the lanes: a tap deploys Star Power. BETA6: di mana pun di
+    // luar lane (zona meter BETA5 x820-1280/x<=300, y>=380 sebagian
+    // besar tertutup tangkapan lane, jadi tap jurus sering jadi fret
+    // atau tidak terjadi apa-apa). Bertindak saat jari diangkat di
+    // lift handler, supaya swipe dua jari tidak deploy duluan; lane/
+    // not di atas tidak diubah sama sekali.
+    (void)kMeterX0, (void)kMeterX1, (void)kMeterY0, (void)kMeterLeftX1;
+    fg.starTap = true;
     fingers_[f.fingerID] = fg;
 }
 

@@ -338,7 +338,7 @@ private:
     // Mouse support in the menus (gd01's): `button` 0 hover, 1 left click, 3
     // right click (back); menu units. menuWheel: -1 up, +1 down. Both only
     // while the menus have the screen (not during a song).
-    void menuMouse(float x, float y, int button);
+    bool menuMouse(float x, float y, int button);
     void menuWheel(int dir);
     bool menuMouseAllowed() const;
     // The mouse pointer: shown while the mouse moves in the menus, hidden
@@ -1482,9 +1482,12 @@ void App::handleEvent(const SDL_Event& e) {
         if (!gearOpen_) logSession("panel ditutup");
     }
     // A tap in the menus is a click where it landed (Input::takeMenuTaps).
-    for (auto [tx, ty] : input_.takeMenuTaps())
+    // BETA6: titik mendarat dicoba dulu; kalau meleset dari semua item,
+    // titik jari diangkat dicoba (geseran alami jari tidak lagi bikin
+    // tap hilang). Panel gear tetap titik mendarat saja.
+    for (auto [tx, ty, lx, ly] : input_.takeMenuTaps())
         if (gearOpen_) gearTap(tx, ty);
-        else menuMouse(tx, ty, 1);
+        else if (!menuMouse(tx, ty, 1)) menuMouse(lx, ly, 1);
     for (const InputEvent& a : actions_) {
         if (inputLog_) SDL_Log("input: %s %s player %d%s", actionName(a.action), a.down ? "down" : "up", a.player, a.joypad ? " (joypad)" : "");
         handleAction(a);
@@ -1496,14 +1499,14 @@ bool App::menuMouseAllowed() const {
     return ui_ && !ui_->inSplashes() && !input_.inGame();
 }
 
-void App::menuMouse(float x, float y, int button) {
-    if (!menuMouseAllowed()) return;
+bool App::menuMouse(float x, float y, int button) {
+    if (!menuMouseAllowed()) return false;
     if (button == 3) {  // right click: back, as the red fret
         ui_->buttonDown(ui::kPad_Tri, 0);
         ui_->buttonUp(ui::kPad_Tri, 0);
-        return;
+        return true;
     }
-    ui_->mouse(x, y, button == 1);
+    return ui_->mouse(x, y, button == 1);
 }
 
 void App::menuWheel(int dir) {
@@ -2108,6 +2111,7 @@ void App::frameUi() {
         }
     }
     ui_->draw();
+    ui_->flushPendingClick();  // BETA6: tap saat transisi menu, sesudah hit frame ini ada
     drawTouchButtons();
     if (gearOpen_) drawGearPanel();
     drawFpsCounter();

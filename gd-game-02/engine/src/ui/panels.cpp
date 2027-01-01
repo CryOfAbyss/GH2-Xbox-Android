@@ -100,24 +100,31 @@ public:
     // main menu's GAMEPADS; each label's rectangle grown left over its icon.
     bool helpMouse(float x, float y, bool click) override {
         if (!view || !showing) return false;
+        // BETA6: item yang tumpang tindih toleransinya dimenangkan pusat
+        // terdekat, bukan yang pertama di daftar (dulu tap ikon Exit bisa
+        // kena label Enter di sebelahnya). Pad diperlebar dari BETA5.
+        const gfx::UiView::Hit* best = nullptr;
+        float bestD = 1e18f;
         for (const gfx::UiView::Hit& h : view->hits()) {
             if (h.key.rfind("hb", 0) != 0) continue;
             const size_t k = size_t(std::atoi(h.key.c_str() + 2));
             if (k >= shown_.size()) continue;
             const std::string& kind = shown_[k].first;
             const float icon = kind == "strum" ? (h.y1 - h.y0) * 3.2f : (h.y1 - h.y0) * 1.8f;
-            // BETA5: toleransi jari lebih longgar (Enter/Exit help bar
-            // sulit dipencet); kanan tetap di bawah text_spacing 30
-            // supaya tidak mencuri item sebelahnya.
-            if (x < h.x0 - icon || x > h.x1 + 18 || y < h.y0 - 20 || y > h.y1 + 20) continue;
-            if (!click) return true;
-            const int b = kind == "fret1" ? kPad_X : kind == "fret2" ? kPad_Tri : kind == "start" ? kPad_Start
-                          : kind == "strum" ? (y < (h.y0 + h.y1) * 0.5f ? kPad_DUp : kPad_DDown) : -1;
-            if (kind == "fret3" && ui.currentScreen() == "main_screen") ui.openGamepads();
-            else if (b >= 0) ui.buttonDown(b, 0), ui.buttonUp(b, 0);
-            return true;
+            if (x < h.x0 - icon || x > h.x1 + 28 || y < h.y0 - 30 || y > h.y1 + 30) continue;
+            const float cx = (h.x0 - icon + h.x1) * 0.5f, cy = (h.y0 + h.y1) * 0.5f;
+            const float d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+            if (d < bestD) bestD = d, best = &h;
         }
-        return false;
+        if (!best) return false;
+        if (!click) return true;
+        const size_t k = size_t(std::atoi(best->key.c_str() + 2));
+        const std::string& kind = shown_[k].first;
+        const int b = kind == "fret1" ? kPad_X : kind == "fret2" ? kPad_Tri : kind == "start" ? kPad_Start
+                      : kind == "strum" ? (y < (best->y0 + best->y1) * 0.5f ? kPad_DUp : kPad_DDown) : -1;
+        if (kind == "fret3" && ui.currentScreen() == "main_screen") ui.openGamepads();
+        else if (b >= 0) ui.buttonDown(b, 0), ui.buttonUp(b, 0);
+        return true;
     }
 
 private:

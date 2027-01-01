@@ -301,7 +301,9 @@ public:
     void setShakeWhammy(bool on) { shakeOn_ = on; }
     float shakeWhammyValue() const { return shakeActive_ ? shakeValue_ : 0.0f; }
     bool shakeWhammyActive() const { return shakeActive_; }
-    std::vector<std::pair<float, float>> takeMenuTaps() { return std::move(menuTaps_); }
+    // BETA6: tiap tap membawa titik mendarat + titik diangkat; App
+    // mencoba titik mendarat dulu, titik angkat kalau meleset.
+    std::vector<std::array<float, 4>> takeMenuTaps() { return std::move(menuTaps_); }
 
     // The touch settings (Gamepads screen > Touch Screen; controllers.json "touch").
     static constexpr int kTouchOptions = 4;
@@ -431,6 +433,7 @@ private:
         bool done = false;          // its two-finger tap or swipe already acted
         int button = -1;            // the on-screen button it holds (an Action), -1 none
         bool slider = false;        // mendarat di slider panel: drag, bukan scroll/tap
+        bool starTap = false;       // BETA6: mendarat di luar lane saat lagu: tap = Star Power saat diangkat
     };
     void touchEvent(const SDL_TouchFingerEvent& f, bool down, std::vector<InputEvent>& out);
     void touchMotion(const SDL_TouchFingerEvent& f);
@@ -488,7 +491,7 @@ private:
         uint64_t dueNs = 0, ts = 0;
     };
     std::array<PendingStrum, 2> strum_;
-    std::vector<std::pair<float, float>> menuTaps_;
+    std::vector<std::array<float, 4>> menuTaps_;
     int keyboardSlot() const;
     bool splitKeyboard_ = false;
     void emit(std::vector<InputEvent>& out, Action a, bool down, uint64_t ts, ControllerMode mode, int player = 0, bool enterKey = false);

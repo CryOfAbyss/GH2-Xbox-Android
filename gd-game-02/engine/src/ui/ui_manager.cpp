@@ -1082,7 +1082,18 @@ bool UiManager::mouse(float x, float y, bool click) {
         if (click) skipSplashes();
         return click;
     }
-    if (!current_ || phase_ != Phase::Idle || !pending_.empty()) return false;
+    if (!current_ || phase_ != Phase::Idle || !pending_.empty()) {
+        // BETA6: klik saat transisi diantre, bukan hilang (transisi
+        // Out+In 500+500 ms; tap Enter/Exit berikutnya sering jatuh di
+        // sini). Hover tidak diantre.
+        if (click && current_) {
+            pendingClick_ = true;
+            pendingClickX_ = x, pendingClickY_ = y;
+            pendingClickUntilMs_ = uiMs_ + 2500;
+            return true;
+        }
+        return false;
+    }
     mouseX_ = x, mouseY_ = y;
     if (wheelHold_ && !click && std::hypot(x - wheelX_, y - wheelY_) <= kWheelHoverSlack) return true;
     wheelHold_ = false;
@@ -1090,6 +1101,15 @@ bool UiManager::mouse(float x, float y, bool click) {
         if (p->up && p->helpMouse(x, y, click)) return true;
     PanelObj* fp = current_->focusPanel();
     return fp && fp->up && fp->mouse(x, y, click);
+}
+
+void UiManager::flushPendingClick() {
+    if (!pendingClick_) return;
+    if (uiMs_ > pendingClickUntilMs_) { pendingClick_ = false; return; }
+    if (!current_ || phase_ != Phase::Idle || !pending_.empty() || splash_ >= 0) return;
+    const float x = pendingClickX_, y = pendingClickY_;
+    pendingClick_ = false;
+    mouse(x, y, true);
 }
 
 void UiManager::wheel(int dir) {

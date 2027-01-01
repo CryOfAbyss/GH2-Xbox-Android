@@ -434,6 +434,7 @@ private:
         int button = -1;            // the on-screen button it holds (an Action), -1 none
         bool slider = false;        // mendarat di slider panel: drag, bukan scroll/tap
         bool starTap = false;       // BETA6: mendarat di luar lane saat lagu: tap = Star Power saat diangkat
+        bool starDown = false;      // BETA7: zona meter deploy saat nempel, up saat diangkat
     };
     void touchEvent(const SDL_TouchFingerEvent& f, bool down, std::vector<InputEvent>& out);
     void touchMotion(const SDL_TouchFingerEvent& f);

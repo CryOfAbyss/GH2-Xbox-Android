@@ -700,7 +700,13 @@ bool PanelObj::mouse(float x, float y, bool click) {
         // diperlebar lagi (24x16 masih terasa sulit di NOTE 40); yang
         // bertumpuk tetap dimenangkan pusat terdekat (sort di bawah).
         constexpr float kPadX = 44, kPadY = 30;
-        if (x < h.x0 - kPadX || x > h.x1 + kPadX || y < h.y0 - kPadY || y > h.y1 + kPadY) continue;
+        // BETA7: klik yang meleset dari semua pad tetap memilih item
+        // terdekat dalam jangkauan jari (pause menu NOTE 40 masih sulit
+        // dipencet sesudah BETA6; hit teks 3D sempit). Hover tetap pad
+        // lama; yang bertumpuk dimenangkan pusat terdekat (sort bawah).
+        const float cx = (h.x0 + h.x1) * 0.5f, cy = (h.y0 + h.y1) * 0.5f;
+        const bool near = click && std::abs(x - cx) <= 300 && std::abs(y - cy) <= 80;
+        if (!near && (x < h.x0 - kPadX || x > h.x1 + kPadX || y < h.y0 - kPadY || y > h.y1 + kPadY)) continue;
         const float dx = (x - (h.x0 + h.x1) * 0.5f) / std::max(1.0f, h.x1 - h.x0), dy = (y - (h.y0 + h.y1) * 0.5f) / std::max(1.0f, h.y1 - h.y0);
         under.push_back({dx * dx + dy * dy, &h});
     }
@@ -731,7 +737,7 @@ bool PanelObj::mouse(float x, float y, bool click) {
             setFocus(name, true);
             ui.updateHelpbar();
         }
-        if (click) press(kPad_X);
+        if (click) SDL_Log("touch menu click %.0f %.0f -> %s", x, y, name.c_str()), press(kPad_X);
         return true;
     }
     // [I] A screen with nothing to choose from (the endgame pages, "press a

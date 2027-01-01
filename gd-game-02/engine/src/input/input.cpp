@@ -1509,6 +1509,7 @@ void Input::touchEvent(const SDL_TouchFingerEvent& f, bool down, std::vector<Inp
         if (std::abs(fg.mx - fg.x0) > kSlide || std::abs(fg.my - fg.y0) > kSlide) fg.moved = true;
         if (fg.slider) { sliderDrags_.push_back({fg.mx, fg.my}); return; }  // slider: posisi akhir, tanpa tap panel
         if (fg.button == -2) return;  // gear: sudah bertindak saat disentuh
+        if (fg.starDown) return emit(out, Action::StarPower, false, ts, ControllerMode::Joypad, 0);
         if (fg.button >= 0) return emit(out, Action(fg.button), false, ts, ControllerMode::Joypad, 0);
         if (fg.fret >= 0) return emit(out, Action(int(Action::Fret0) + fg.fret), false, ts, ControllerMode::Joypad, fg.player);
         if (fg.done) return;
@@ -1540,6 +1541,7 @@ void Input::touchEvent(const SDL_TouchFingerEvent& f, bool down, std::vector<Inp
         // sekali: fret tetap dicek duluan saat mendarat.
         if (game && fg.starTap && !swiped && std::abs(fg.mx - fg.x0) <= kStarSlide &&
             std::abs(fg.my - fg.y0) <= kStarSlide) {
+            SDL_Log("touch star tap %.0f %.0f deploy saat diangkat", fg.x0, fg.y0);
             emit(out, Action::StarPower, true, ts, ControllerMode::Joypad, 0);
             emit(out, Action::StarPower, false, ts, ControllerMode::Joypad, 0);
             for (auto& [id, o] : fingers_)
@@ -1636,6 +1638,15 @@ void Input::touchEvent(const SDL_TouchFingerEvent& f, bool down, std::vector<Inp
     // lift handler, supaya swipe dua jari tidak deploy duluan; lane/
     // not di atas tidak diubah sama sekali.
     (void)kMeterX0, (void)kMeterX1, (void)kMeterY0, (void)kMeterLeftX1;
+    // BETA7: tap tepat di bar skill (kanan bawah, di luar lane karena
+    // lane sudah dicek duluan di atas) deploy saat jari nempel seperti
+    // not, bukan menunggu diangkat. Not/lane tidak disentuh.
+    if (mx >= 860 && my >= 340) {
+        fg.starDown = true;
+        SDL_Log("touch star meter %.0f %.0f deploy saat nempel", mx, my);
+        fingers_[f.fingerID] = fg;
+        return emit(out, Action::StarPower, true, ts, ControllerMode::Joypad, 0);
+    }
     fg.starTap = true;
     fingers_[f.fingerID] = fg;
 }

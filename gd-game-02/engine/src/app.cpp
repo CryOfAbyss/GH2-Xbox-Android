@@ -1487,7 +1487,11 @@ void App::handleEvent(const SDL_Event& e) {
     // tap hilang). Panel gear tetap titik mendarat saja.
     for (auto [tx, ty, lx, ly] : input_.takeMenuTaps())
         if (gearOpen_) gearTap(tx, ty);
-        else if (!menuMouse(tx, ty, 1)) menuMouse(lx, ly, 1);
+        else {
+            const bool hit = menuMouse(tx, ty, 1) || menuMouse(lx, ly, 1);
+            SDL_Log("touch menu tap %.0f %.0f -> %.0f %.0f %s screen=%s", tx, ty, lx, ly,
+                    hit ? "kena" : "meleset", ui_ ? ui_->currentScreen().c_str() : "-");
+        }
     for (const InputEvent& a : actions_) {
         if (inputLog_) SDL_Log("input: %s %s player %d%s", actionName(a.action), a.down ? "down" : "up", a.player, a.joypad ? " (joypad)" : "");
         handleAction(a);

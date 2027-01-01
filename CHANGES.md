@@ -2,6 +2,27 @@
 
 Based on Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine
 
+## 2027-01-02 — GH2 v0.0.1 BETA7: pause menu + bar skill gampang dipencet, log touch
+
+Verdict NOTE 40 sesudah BETA6: semua item menu pause tetap sulit
+ditekan, bar skill/Star Power juga sama susah. Log sesi 23:58 WIB
+tidak punya baris touch, jadi tidak bisa membuktikan tap sampai di
+mana. Ini warisan desain mouse-hit modul (hit = batas tinta teks
+3D, klik saat jari diangkat), bukan ISO/display. Not/lane tidak
+diganggu sama sekali.
+
+- **Klik menu memilih item terdekat**: klik yang meleset dari pad
+  hit tetap memilih item navigable terdekat dalam jangkauan jari
+  (pusat item maks 300x80 unit), yang bertumpuk dimenangkan pusat
+  terdekat. Hover tidak berubah.
+- **Bar skill deploy saat nempel**: tap tepat di zona meter kanan
+  bawah (di luar lane, lane tetap dicek duluan) deploy Star Power
+  saat jari nempel seperti not, bukan menunggu diangkat. Tap di
+  luar lane lain tetap aturan BETA6.
+- **Log touch kumplit**: tiap tap menu (titik mendarat/angkat,
+  kena/meleset, screen, item terpilih) dan tiap tap Star Power
+  (meter/tap luar lane) satu baris di log yang sama.
+
 ## 2027-01-01 — GH2 v0.0.1 BETA6: Display Original / 18:9 / Full Screen, panel tidak ikut melebar, touch menu + Star Power fix kedua
 
 Verdict NOTE 40 sesudah BETA5: touch menu (Enter/Exit dan lainnya)

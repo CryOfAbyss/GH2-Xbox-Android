@@ -3156,6 +3156,8 @@ const std::vector<GearRow>& gearRows(int tab) {
     // 7 cheat original GH2 yang ada di modul (Horse Head tidak ada di
     // modul, tidak dipalsukan): 6 toggle cheat native + Hyper Speed.
     // Hyper 1.5x = cheat native modul; pilihan lain faktor scroll-nya.
+    // No Fail + Autoplay seperti panel GH1: enhanced key modul yang
+    // sudah ada (default Off, berlaku mulai lagu berikutnya).
     static const std::vector<GearRow> kCheats = {
         {"Unlock All", "cheat_unlock_all", {}, true},
         {"Air Guitar", "cheat_air_guitar", {}, true},
@@ -3163,13 +3165,15 @@ const std::vector<GearRow>& gearRows(int tab) {
         {"Flaming Head", "cheat_flaming_head", {}, true},
         {"Eyeball Head Crowd", "cheat_eyeball_head_crowd", {}, true},
         {"Monkey Head Crowd", "cheat_monkey_head_crowd", {}, true},
+        {"No Fail", "no_fail", {}},
+        {"Autoplay", "autoplay", {}},
         {"Hyper Speed", "cheat_hyper", {{"off", "Off"}, {"1.25x", "1.25x"}, {"1.5x", "1.5x"},
                                         {"1.75x", "1.75x"}, {"2x", "2x"}}},
     };
     static const std::vector<GearRow> kEmpty;
     return tab == 0 ? kGraphics : tab == 1 ? kUi : tab == 2 ? kCheats : kEmpty;
 }
-float gearRowH(int tab) { return tab == 0 ? 72 : tab == 1 ? 113 : 53; }  // Cheats 7 baris + catatan muat
+float gearRowH(int tab) { return tab == 0 ? 72 : tab == 1 ? 113 : 53; }  // Cheats 9 baris + catatan muat
 }  // namespace
 
 // Faktor Hyper Speed: cheat native modul (1.5x) menang bila aktif

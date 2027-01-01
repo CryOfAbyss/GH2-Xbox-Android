@@ -2,6 +2,23 @@
 
 Based on Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine
 
+## 2027-01-01 — GH2 v0.0.1 BETA3: No Fail + Autoplay di panel Cheats
+
+Verdict NOTE 40 BETA2: ISO sudah kebaca; user minta No Fail dan
+Autoplay seperti GH1. Mesin modul gd02 sebenarnya sudah mendukung
+keduanya (enhanced key `no_fail`/`autoplay`, default Off), hanya
+baris panel gear-nya yang belum ada. Delta satu file
+(`gd-game-02/engine/src/app.cpp`), sistem paten lain tidak diubah:
+
+- Panel Cheats sekarang 9 baris persis preview: Unlock All, Air
+  Guitar, Performance, Flaming Head, Eyeball Head Crowd, Monkey Head
+  Crowd, **No Fail**, **Autoplay**, Hyper Speed. Catatan Unlock All
+  tetap tampil di bawahnya.
+- No Fail On: rock meter tidak bisa menggagalkan lagu, lagu main
+  sampai selesai. Autoplay On: game memainkan semua not sendiri.
+  Keduanya berlaku mulai lagu berikutnya (sama seperti GH1) dan
+  tersimpan di enhanced.json yang sama.
+
 ## 2027-01-01 — GH2 v0.0.1 BETA2: ISO kebaca + PILIH FOLDER asli
 
 Verdict NOTE 40 BETA1: ISO tidak kebaca dan PILIH FOLDER tidak bisa,

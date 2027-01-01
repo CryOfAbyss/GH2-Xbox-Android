@@ -403,7 +403,7 @@ public class LauncherActivity extends Activity {
                         } catch (Throwable t) {
                             busy = false;
                             main.post(() -> showPicker(base,
-                                    ISO di folder GH2-Xbox tidak bisa dipakai: " + describe(t)));
+                                    "ISO di folder GH2-Xbox tidak bisa dipakai: " + describe(t)));
                         }
                     }, "gh2-iso-in-folder").start();
                     return true;

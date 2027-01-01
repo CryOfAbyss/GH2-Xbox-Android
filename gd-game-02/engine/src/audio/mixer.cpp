@@ -26,6 +26,15 @@ bool Mixer::open(std::string& error) {
         error = SDL_GetError();
         return false;
     }
+    // BETA9 sebanding GH1 paten: jam lagu dikurangi buffer device,
+    // supaya not/Autoplay yang terlihat sama dengan yang terdengar
+    // (sebelumnya GH2 tidak menguranginya, clock mendahului audio).
+    SDL_AudioSpec device{};
+    int deviceFrames = 0;
+    if (SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(stream_), &device, &deviceFrames) && device.freq > 0 && deviceFrames > 0)
+        outputLatencyMs_ = std::min(100.0, deviceFrames * 1000.0 / device.freq);
+    SDL_Log("audio: %s, device buffer %d frames at %d Hz (%.1f ms held back from the song clock)", SDL_GetCurrentAudioDriver(),
+            deviceFrames, device.freq, outputLatencyMs_);
     SDL_ResumeAudioStreamDevice(stream_);
     return true;
 }
@@ -170,7 +179,7 @@ void SDLCALL Mixer::callback(void* user, SDL_AudioStream* stream, int additional
     if (self->source_ && !self->paused_) {
         self->songFrames_ += frames;
         int64_t queued = SDL_GetAudioStreamQueued(stream) / int(2 * sizeof(float));
-        self->anchorFrames_ = self->songFrames_ - queued;
+        self->anchorFrames_ = self->songFrames_ - queued - int64_t(self->outputLatencyMs_ * self->rate_ / 1000.0);  // BETA9: seperti GH1
         self->anchorNs_ = SDL_GetTicksNS();
     }
 }

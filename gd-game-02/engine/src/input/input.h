@@ -325,7 +325,7 @@ public:
         int kind = 0;       // BETA8: 2 = SELECT (Star Power), 3 = ACCEPT (Confirm pause)
         float w = 0, h = 0; // setengah lebar/tinggi rect SELECT/ACCEPT (preview)
     };
-    std::vector<TouchButton> touchButtons() const;
+    const std::vector<TouchButton>& touchButtons() const;
     // Gear kita: true sekali per tap gear; selama panelnya terbuka,
     // sentuhan jadi tap panel, bukan tombol/lane dia.
     bool consumeGearTap() { bool t = gearTap_; gearTap_ = false; return t; }
@@ -482,6 +482,7 @@ private:
     bool gearTap_ = false, gearOpen_ = false;
     bool uiUp_ = true, uiDown_ = true, uiStart_ = true, uiSelect_ = true, uiAccept_ = true;
     bool paused_ = false;  // BETA8: menu pause terbuka (ACCEPT + tap menu)
+    mutable std::vector<TouchButton> touchButtons_;  // BETA9: buffer touchButtons() dipakai ulang
     int uiOpacity_ = 60;
     float panelScroll_ = 0;
     bool sliderActive_ = false;

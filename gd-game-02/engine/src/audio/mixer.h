@@ -144,6 +144,7 @@ private:
     std::atomic<float> backgroundGain_{1};
     std::atomic<float> bandVolume_{1}, guitarVolume_{1};
     double pausedTimeMs_ = 0;
+    double outputLatencyMs_ = 0;  // BETA9: buffer device, seperti GH1 paten
     double frameMs_ = 0;
     uint64_t frameNs_ = 0;
 };

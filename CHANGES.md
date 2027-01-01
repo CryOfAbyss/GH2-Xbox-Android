@@ -2,6 +2,36 @@
 
 Based on Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine
 
+## 2027-01-02 — GH2 v0.0.1 BETA9: fix pause screen, Autoplay + optimize sebanding GH1
+
+Verdict NOTE 40 sesudah BETA8: pause tetap tidak bisa di-touch,
+ACCEPT tidak ada, SELECT seharusnya hilang saat pause lalu muncul
+lagi sesudahnya. Bedah menemukan akar sebenarnya, kesalahan BETA8
+sendiri: status pause dinyalakan hanya kalau screen = game_screen,
+padahal saat menu pause terbuka screen sudah pindah ke
+pause_screen (practice: pract_pause_screen, tutorial:
+tut_pause_screen, konfirmasi: pause_confirm_*_screen). Jadi selama
+pause statusnya selalu false dan fix BETA8 tidak pernah aktif.
+Autoplay juga masih berantakan, tidak sebagus GH1. Not/lane saat
+lagu jalan tidak diganggu.
+
+- **Keluarga screen pause yang benar**: pause_screen,
+  pause_confirm_quit/restart, pause_controller, pract_pause,
+  tut_pause, practice_change_speed, dan audio/video settings dari
+  pause. Sekali ini benar: ACCEPT muncul saat pause, SELECT hilang
+  saat pause dan muncul lagi sesudahnya, tap item pause jadi klik
+  menu. Log mencatat transisi `touch pause buka/tutup screen=...`.
+- **SELECT pengaman kedua**: digerbang eksplisit tidak-pause.
+- **Autoplay sebanding GH1**: jam lagu dikurangi buffer audio
+  device seperti GH1 paten (sebelumnya GH2 tidak menguranginya,
+  clock mendahului audio yang terdengar). Pacing swap/vsync/fence
+  dan easing clock GH1 sudah masuk sejak BETA5; bot Autoplay
+  sendiri tepat waktu seperti GH1.
+- **Optimize + bukti log**: tombol touch tidak lagi alokasi tiap
+  frame; log sesi sekarang berisi autoplay/no_fail dan rincian
+  waktu frame (draw CPU, present/swap, fence GPU, jumlah draws)
+  supaya sisa berantakan bisa dibuktikan dari log berikutnya.
+
 ## 2027-01-02 — GH2 v0.0.1 BETA8: fix pause + bar skill, SELECT + ACCEPT
 
 Verdict NOTE 40 sesudah BETA7: menu pause dan bar skill masih sama

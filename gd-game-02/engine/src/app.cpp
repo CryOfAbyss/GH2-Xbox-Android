@@ -2098,9 +2098,26 @@ void App::frameUi() {
     // (Each mode's game_screen: modes.dta's quick play / career, practice, the tutorials.)
     const std::string screen = ui_->currentScreen();
     input_.setInGame(player_ && begun_ && !paused_ && (screen == "game_screen" || screen == "practice_game_screen" || screen == "tut_script_screen"));
-    // BETA8: pause menghormati lane yang tetap aktif di belakang panel,
-    // supaya tap pause jadi klik menu + tombol ACCEPT tampil.
-    input_.setPaused(player_ && begun_ && paused_ && (screen == "game_screen" || screen == "practice_game_screen" || screen == "tut_script_screen"));
+    // BETA9 (akar BETA8 salah nama screen): saat menu pause terbuka
+    // screen sudah pindah dari game_screen ke keluarga pause
+    // (pause_screen, pause_confirm_*, pract_pause_screen,
+    // tut_pause_screen, pause_controller_screen, practice_change_speed
+    // dari pause practice, audio/video settings dari pause). BETA8
+    // menyalakan status pause hanya di game_screen, jadi selama pause
+    // statusnya selalu false: ACCEPT tidak pernah muncul, SELECT tidak
+    // hilang, tap pause tetap jadi fret. Sekarang keluarga pause yang
+    // benar + paused_; SELECT hilang saat pause, muncul lagi sesudah.
+    const bool pauseScreen =
+        screen == "pause_screen" || screen == "pause_confirm_quit_screen" ||
+        screen == "pause_confirm_restart_screen" || screen == "pause_controller_screen" ||
+        screen == "pract_pause_screen" || screen == "tut_pause_screen" ||
+        screen == "practice_change_speed_screen" ||
+        (paused_ && (screen == "audio_settings_screen" || screen == "video_settings_screen" ||
+                     screen == "lag_screen"));
+    const bool inputPaused = player_ && begun_ && (pauseScreen || paused_);
+    if (inputPaused != input_.paused())
+        SDL_Log("touch pause %s screen=%s", inputPaused ? "buka" : "tutup", screen.c_str());
+    input_.setPaused(inputPaused);
     if (player_ && begun_) {
         const float t = songClock();
         updateSong(t);
@@ -3374,11 +3391,21 @@ void App::logSession(const char* why) {
             if (ui_->cheatOn(k)) cheats += (cheats.empty() ? "" : ",") + std::string(k);
     if (enhancedValue("cheat_hyper") != "off" && !enhancedValue("cheat_hyper").empty())
         cheats += (cheats.empty() ? "" : ",") + std::string("hyper=") + enhancedValue("cheat_hyper");
+    // BETA9 optimize sebanding GH1: rincian waktu frame (draw CPU,
+    // present/swap, fence GPU, draws) di log sesi yang sama, supaya
+    // Autoplay/Hyper berantakan bisa dibuktikan dari log, bukan ditebak.
+    const gfx::DevicePerf perf = canvas_.renderer().device().takePerf();
+    const double pf = double(std::max(perf.frames, 1));
+    const double drawMs = double(canvas_.drawNs) / 1e6 / pf;
+    const double presentMs = double(perf.presentNs) / 1e6 / pf;
+    const double fenceMs = double(perf.fenceNs) / 1e6 / pf;
+    canvas_.drawNs = 0, canvas_.drawnFrames = 0;
     SDL_Log("gh2 session (%s): %.0fs frames=%llu fps_avg=%.1f fps_now=%.1f fps_min=%.1f worst_frame=%.1fms "
             "res=%sp display=%s max_fps=%s window=%dx%d refresh=%.0fHz gpu=%s preset=%s aa=%s fsr=%s hdr=%s bloom=%s "
             "particles=%s bokeh=%s ssao=%s grain=%s chromatic=%s star_blur=%s more_lights=%s light_dust=%s "
             "grade=%s cinematic=%d sharpening=%s band_shadows=%d sharp_ui=%d no_shake=%d no_effects=%d fps_counter=%d "
-            "ui_up=%d ui_down=%d ui_start=%d ui_select=%d ui_accept=%d opacity=%d cheats=%s",
+            "ui_up=%d ui_down=%d ui_start=%d ui_select=%d ui_accept=%d opacity=%d cheats=%s "
+            "autoplay=%d no_fail=%d draw=%.2fms present=%.2fms fence=%.2fms draws=%.0f",
             why, secs, (unsigned long long)sessionFrames_, avg, sessionFps_, fpsMinWindow_, sessionWorstMs_,
             enhancedValue("internal_res").c_str(), enhancedValue("ui_display").c_str(),
             enhancedValue("max_fps").c_str(), winW, winH, refresh,
@@ -3396,7 +3423,9 @@ void App::logSession(const char* why) {
             enhancedValue("fps_counter") == "on" ? 1 : 0, enhancedValue("ui_dpad_up") == "on" ? 1 : 0,
             enhancedValue("ui_dpad_down") == "on" ? 1 : 0, enhancedValue("ui_start") == "on" ? 1 : 0,
             enhancedValue("ui_select") == "on" ? 1 : 0, enhancedValue("ui_accept") == "on" ? 1 : 0,
-            std::clamp(std::atoi(enhancedValue("ui_opacity").c_str()), 10, 100), cheats.empty() ? "none" : cheats.c_str());
+            std::clamp(std::atoi(enhancedValue("ui_opacity").c_str()), 10, 100), cheats.empty() ? "none" : cheats.c_str(),
+            enhancedValue("autoplay") == "on" ? 1 : 0, enhancedValue("no_fail") == "on" ? 1 : 0,
+            drawMs, presentMs, fenceMs, double(perf.draws) / pf);
     lastSessionLogNs_ = nowNs;
 }
 

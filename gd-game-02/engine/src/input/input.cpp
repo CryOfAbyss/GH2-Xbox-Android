@@ -1460,8 +1460,10 @@ void Input::resetTouchOptions() {
     save();
 }
 
-std::vector<Input::TouchButton> Input::touchButtons() const {
-    std::vector<TouchButton> b;
+const std::vector<Input::TouchButton>& Input::touchButtons() const {
+    // BETA9 optimize: buffer dipakai ulang, tidak alokasi tiap frame/touch.
+    std::vector<TouchButton>& b = touchButtons_;
+    b.clear();
     if (!touch_) return b;
     // Layout paten (2436x1080 -> menu 1280x720): gear transparan tanpa
     // lingkaran tengah atas, D-pad Up/Down kiri, START pill pojok kanan
@@ -1474,7 +1476,7 @@ std::vector<Input::TouchButton> Input::touchButtons() const {
     // BETA8 preview 2436x1080 -> menu 1280x720: SELECT 300x88 px di
     // (1925,615) tepat di atas Star Power meter, hanya saat lagu jalan;
     // ACCEPT 320x92 px di (2195,975), hanya saat menu pause terbuka.
-    if (uiSelect_ && inGame()) b.push_back({Action::StarPower, 1012, 410, 0, false, 2, 79, 29});
+    if (uiSelect_ && !paused_ && inGame()) b.push_back({Action::StarPower, 1012, 410, 0, false, 2, 79, 29});  // BETA9: hilang saat pause
     if (uiAccept_ && paused_) b.push_back({Action::Confirm, 1153, 650, 0, false, 3, 84, 31});
     return b;
 }

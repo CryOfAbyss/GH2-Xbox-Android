@@ -223,6 +223,26 @@ private:
     // same buffers/attribs/samplers every draw is pure driver overhead
     // on Mali. Caches are invalidated wherever other code binds.
     GLuint boundArrayBuffer_ = 0, boundElementBuffer_ = 0;
+    // BETA11 optimize (Autoplay belum sebagus GH1, log BETA10 draw
+    // 13-14 ms / ~800 draws): bind uniform yang sama tidak diulang.
+    // Blok frame staged sama untuk semua draw satu frame, dan buffer
+    // uniform generik tidak pernah diganti target lain (buffer lain
+    // hanya ARRAY/ELEMENT), jadi dua cache ini aman.
+    GLuint boundUniformBuffer_ = 0;
+    size_t boundUniformBase_[kMaxUniformBlocks] = {};
+    size_t boundUniformSize_[kMaxUniformBlocks] = {};
+    bool boundUniformValid_[kMaxUniformBlocks] = {};
+    void bindUniformBuffer() {
+        if (boundUniformBuffer_ != ubo_) gl::glBindBuffer(GL_UNIFORM_BUFFER, boundUniformBuffer_ = ubo_);
+    }
+    void bindUniformRange(int binding, size_t base, size_t size) {
+        if (boundUniformValid_[binding] && boundUniformBase_[binding] == base &&
+            boundUniformSize_[binding] == size)
+            return;
+        gl::glBindBufferRange(GL_UNIFORM_BUFFER, GLuint(binding), ubo_, GLintptr(base), GLsizeiptr(size));
+        boundUniformBase_[binding] = base, boundUniformSize_[binding] = size;
+        boundUniformValid_[binding] = true;
+    }
     const VertexLayout* attribLayout_ = nullptr;
     GLuint attribBuffer_ = 0;
     size_t attribOffset_ = 0;
@@ -314,7 +334,7 @@ bool GlDevice::init(std::string& error) {
     gl::glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &align);
     uboAlign_ = size_t(std::max(align, 16));
     gl::glGenBuffers(1, &ubo_);
-    gl::glBindBuffer(GL_UNIFORM_BUFFER, ubo_);
+    gl::glBindBuffer(GL_UNIFORM_BUFFER, boundUniformBuffer_ = ubo_);
     gl::glBufferData(GL_UNIFORM_BUFFER, GLsizeiptr(kUniformRegion * kUniformRegions), nullptr, GL_DYNAMIC_DRAW);
 
     const uint8_t whitePixel[4] = {255, 255, 255, 255};
@@ -721,12 +741,12 @@ size_t GlDevice::writeUniforms(const void* data, size_t size) {
         // only for draws already issued, so stage before drawing).
         if (!uboOverflowLogged_) SDL_Log("render: more than %d KB of uniforms in a frame", int(kUniformRegion >> 10));
         uboOverflowLogged_ = true;
-        gl::glBindBuffer(GL_UNIFORM_BUFFER, ubo_);
+        bindUniformBuffer();
         gl::glBufferData(GL_UNIFORM_BUFFER, GLsizeiptr(kUniformRegion * kUniformRegions), nullptr, GL_DYNAMIC_DRAW);
         at = 0;
     }
     const size_t base = size_t(uboRegion_) * kUniformRegion + at;
-    gl::glBindBuffer(GL_UNIFORM_BUFFER, ubo_);
+    bindUniformBuffer();
     streamWrite(GL_UNIFORM_BUFFER, base, data, size);
     perf_.uniformBytes += size;
     uboOffset_ = at + size;
@@ -742,7 +762,7 @@ UniformData GlDevice::stageUniforms(const void* data, size_t size) {
 void GlDevice::bindUniforms(int binding, const UniformData& u) {
     if (!u.size || (!u.data && !u.staged)) return;
     const size_t base = u.staged ? u.staged - 1 : writeUniforms(u.data, u.size);
-    gl::glBindBufferRange(GL_UNIFORM_BUFFER, GLuint(binding), ubo_, GLintptr(base), GLsizeiptr(u.size));
+    bindUniformRange(binding, base, u.size);
 }
 
 // BETA10: a material draw carries two unstaged blocks (material +
@@ -774,7 +794,7 @@ void GlDevice::bindDrawUniforms(const DrawCall& c) {
         if (at > kUniformRegion) {  // rename and start over, as writeUniforms
             if (!uboOverflowLogged_) SDL_Log("render: more than %d KB of uniforms in a frame", int(kUniformRegion >> 10));
             uboOverflowLogged_ = true;
-            gl::glBindBuffer(GL_UNIFORM_BUFFER, ubo_);
+            bindUniformBuffer();
             gl::glBufferData(GL_UNIFORM_BUFFER, GLsizeiptr(kUniformRegion * kUniformRegions), nullptr, GL_DYNAMIC_DRAW);
             size_t re = 0;
             for (int i = 0; i < kMaxUniformBlocks; ++i) {
@@ -793,7 +813,7 @@ void GlDevice::bindDrawUniforms(const DrawCall& c) {
             lo = std::min(lo, bases[i]), hi = std::max(hi, bases[i] + u.size);
             perf_.uniformBytes += u.size;
         }
-        gl::glBindBuffer(GL_UNIFORM_BUFFER, ubo_);
+        bindUniformBuffer();
         bool mapped = false;
         if (streamMap_)
             if (void* p = gl::glMapBufferRange(GL_UNIFORM_BUFFER, GLintptr(lo), GLsizeiptr(hi - lo),
@@ -816,7 +836,7 @@ void GlDevice::bindDrawUniforms(const DrawCall& c) {
     for (int i = 0; i < kMaxUniformBlocks; ++i) {
         const UniformData& u = c.uniforms[i];
         if (!u.size || (!u.data && !u.staged)) continue;
-        gl::glBindBufferRange(GL_UNIFORM_BUFFER, GLuint(i), ubo_, GLintptr(bases[i]), GLsizeiptr(u.size));
+        bindUniformRange(i, bases[i], u.size);
     }
 }
 

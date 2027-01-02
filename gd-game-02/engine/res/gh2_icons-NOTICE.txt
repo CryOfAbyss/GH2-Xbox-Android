@@ -1,0 +1,4 @@
+Panel icons: Google Material Symbols (monitor, sports_esports, bolt,
+favorite, play_arrow), rendered from the official SVG files at
+https://github.com/google/material-design-icons/tree/master/symbols/web
+Licensed under the Apache License, Version 2.0.

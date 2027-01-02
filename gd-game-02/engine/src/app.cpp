@@ -67,6 +67,12 @@
 // Gear kiriman user + font profesional panel, ter-embed CMake (res/).
 extern const unsigned char kGh2GearPng[], kGh2FontTtf[];
 extern const std::size_t kGh2GearPngSize, kGh2FontTtfSize;
+// Icon panel asli Google Material Symbols (Apache 2.0, res/NOTICE),
+// dirender dari SVG resmi 256px supaya tajam, bukan gambar ulang.
+extern const unsigned char kGh2IconMonitorPng[], kGh2IconSportsEsportsPng[],
+    kGh2IconBoltPng[], kGh2IconFavoritePng[], kGh2IconPlayArrowPng[];
+extern const std::size_t kGh2IconMonitorPngSize, kGh2IconSportsEsportsPngSize,
+    kGh2IconBoltPngSize, kGh2IconFavoritePngSize, kGh2IconPlayArrowPngSize;
 
 namespace {
 
@@ -383,10 +389,15 @@ private:
     void drawTouchButtons();
     // Gear kita: panel Graphics/UI/Cheats/Credits saja, di atas segalanya.
     bool gearOpen_ = false;
+    bool gearAutoPaused_ = false;  // panel yang mem-pause lagu (BETA11)
     int gearTab_ = 0;  // 0 Graphics, 1 UI, 2 Cheats, 3 Credits
     float gearScroll_ = 0;
     bool gearConfirmUnlock_ = false;
     int gearTexture_ = -1, uiFontTexture_ = -1;
+    int gearIconTextures_[5] = {-1, -1, -1, -1, -1};
+    void setGearOpen(bool open);  // buka = auto-pause, tutup = resume
+    void gearRoundRect(float x, float y, float w, float h, float r, SDL_Color c);
+    void gearIcon(int kind, float cx, float cy, float size, SDL_Color c);
     stbtt_bakedchar uiGlyphs_[96]{};
     void drawGearPanel();
     void gearTap(float mx, float my);
@@ -1429,8 +1440,8 @@ void App::handleEvent(const SDL_Event& e) {
             } else if (e.button.button == SDL_BUTTON_LEFT) {
                 // Rect slider Opacity (tab UI baris ke-4): sama seperti
                 // syncGearSliderRect (kGearX/Y/W + gearTop/gearRowH).
-                const float sy = 21 + 75 + 12 + 5 * 72;
-                gearMouseSlider_ = gearTab_ == 1 && my >= sy && my < sy + 72 && mx >= 41 + 400 && mx <= 41 + 1198 - 100;
+                const float sy = 148 + 5 * 64;  // baris Opacity panel BETA11
+                gearMouseSlider_ = gearTab_ == 1 && my >= sy && my < sy + 64 && mx >= 639 && mx <= 1184;
                 gearTap(mx, my);
             }
         }
@@ -1478,11 +1489,7 @@ void App::handleEvent(const SDL_Event& e) {
     for (auto [mx, my] : input_.takePanelSliderDrags()) { (void)my; gearSliderDrag(mx); }
     if (gearOpen_) gearScroll_ = std::max(0.0f, gearScroll_ + input_.takePanelScroll());
     else input_.takePanelScroll();
-    if (input_.consumeGearTap()) {
-        gearOpen_ = !gearOpen_;
-        input_.setGearPanelOpen(gearOpen_);
-        if (!gearOpen_) logSession("panel ditutup");
-    }
+    if (input_.consumeGearTap()) setGearOpen(!gearOpen_);
     // A tap in the menus is a click where it landed (Input::takeMenuTaps).
     // BETA6: titik mendarat dicoba dulu; kalau meleset dari semua item,
     // titik jari diangkat dicoba (geseran alami jari tidak lagi bikin
@@ -3184,15 +3191,17 @@ namespace {
 // label 41 chip 72/37, UI baris 170 label 52 chip 96/46, Cheats
 // baris 92 label 42 chip 72/40. Graphics 8 baris terlihat, sisanya
 // scroll.
-constexpr float kGearX = 41, kGearY = 21, kGearW = 1198, kGearH = 677;
-constexpr float kGearTabH = 75, kGearCloseW = 58;
+// BETA11 panel sidebar persis preview disetujui user (2436x1080 ->
+// menu 1280x720 di rect panel 16:9: px preview / 1.5, x digeser -258):
+// panel (0,36,1280,648), sidebar 267, isi x 296..1251, baris mulai
+// y 148. Tanpa X: RESUME biru di bawah sidebar; icon Google asli.
+constexpr float kGearX = 0, kGearY = 36, kGearW = 1280, kGearH = 648;
+constexpr float kGearSideW = 267, kGearContentX0 = 296, kGearContentX1 = 1251;
+constexpr float kGearNavY = 167, kGearNavH = 61, kGearNavGap = 71;
+constexpr float kGearResumeX = 19, kGearResumeY = 596, kGearResumeW = 229, kGearResumeH = 61;
 struct GearMetrics { float labelFs, chipFs, chipH, chipGap, chipPad, chipMinW; };
-GearMetrics gearMetrics(int tab) {
-    if (tab == 0) return {27, 25, 48, 7, 23, 0};      // Graphics
-    if (tab == 1) return {27, 25, 48, 7, 46, 0};       // UI preview BETA8 (5 baris + Opacity)
-    return {28, 27, 48, 8, 32, 100};                  // Cheats
-}
-float gearTop(int tab) { return kGearY + kGearTabH + (tab == 2 ? 15 : 12); }  // UI top=108 preview BETA8
+GearMetrics gearMetrics(int) { return {21, 18, 40, 7, 35, 0}; }  // preview BETA11
+float gearTop(int) { return 148; }
 struct GearChoice { const char* value; const char* label; };
 struct GearRow {
     const char* label;
@@ -3263,7 +3272,7 @@ const std::vector<GearRow>& gearRows(int tab) {
     static const std::vector<GearRow> kEmpty;
     return tab == 0 ? kGraphics : tab == 1 ? kUi : tab == 2 ? kCheats : kEmpty;
 }
-float gearRowH(int tab) { return tab == 2 ? 53 : 72; }  // UI 72 preview BETA8; Cheats 9 baris + catatan muat
+float gearRowH(int tab) { return tab == 2 ? 57 : 64; }  // Cheats 86px, lain 96px preview BETA11
 }  // namespace
 
 // Faktor Hyper Speed: cheat native modul (1.5x) menang bila aktif
@@ -3279,21 +3288,115 @@ float App::hyperFactor() {
     return 1.0f;
 }
 
+// BETA11: buka panel gear di tengah lagu = auto-pause seperti pencet
+// START (aksi Start yang sama ke script game_screen); tutup panel
+// (RESUME, tap gear lagi, tap di luar panel) = resume lagu. Kalau
+// lagu sudah pause manual sebelum panel dibuka, panel tidak
+// mem-pause dan RESUME hanya menutup panel, balik ke menu pause
+// seperti semula. Di menu tidak ada yang di-pause.
+void App::setGearOpen(bool open) {
+    if (open == gearOpen_) return;
+    gearOpen_ = open;
+    input_.setGearPanelOpen(open);
+    auto sendStart = [this] {
+        InputEvent down{Action::Start, true, SDL_GetTicksNS(), ControllerMode::Guitar, 0};
+        InputEvent up{Action::Start, false, SDL_GetTicksNS(), ControllerMode::Guitar, 0};
+        ui_->action(down);
+        ui_->action(up);
+    };
+    if (open) {
+        const std::string screen = ui_ ? ui_->currentScreen() : "";
+        if (ui_ && player_ && begun_ && !paused_ &&
+            (screen == "game_screen" || screen == "practice_game_screen" ||
+             screen == "tut_script_screen")) {
+            sendStart();
+            gearAutoPaused_ = true;
+            SDL_Log("touch gear auto-pause screen=%s", screen.c_str());
+        }
+    } else {
+        gearConfirmUnlock_ = false;
+        logSession("panel ditutup");
+        if (gearAutoPaused_) {
+            gearAutoPaused_ = false;
+            if (ui_ && player_ && begun_ && paused_) {
+                sendStart();
+                SDL_Log("touch gear resume screen=%s", ui_->currentScreen().c_str());
+            }
+        }
+    }
+}
+
+void App::gearRoundRect(float x, float y, float w, float h, float r, SDL_Color c) {
+    r = std::min(r, std::min(w, h) / 2);
+    canvas_.fillRect(x + r, y, w - 2 * r, h, c);
+    canvas_.fillRect(x, y + r, r, h - 2 * r, c);
+    canvas_.fillRect(x + w - r, y + r, r, h - 2 * r, c);
+    std::vector<Vertex> v;
+    const float centers[4][2] = {{x + r, y + r}, {x + w - r, y + r}, {x + w - r, y + h - r}, {x + r, y + h - r}};
+    for (int k = 0; k < 4; ++k) {
+        const float a0 = float(k) * 1.5707963f + 3.14159265f;
+        for (int i = 0; i < 6; ++i) {
+            const float a1 = a0 + float(i) / 6 * 1.5707963f, a2 = a0 + float(i + 1) / 6 * 1.5707963f;
+            v.push_back({centers[k][0], centers[k][1], 0, 0, 0, c.r, c.g, c.b, c.a});
+            v.push_back({centers[k][0] + r * std::cos(a1), centers[k][1] + r * std::sin(a1), 0, 0, 0, c.r, c.g, c.b, c.a});
+            v.push_back({centers[k][0] + r * std::cos(a2), centers[k][1] + r * std::sin(a2), 0, 0, 0, c.r, c.g, c.b, c.a});
+        }
+    }
+    canvas_.draw(v.data(), v.size(), 0, Blend::Alpha);
+}
+
+void App::gearIcon(int kind, float cx, float cy, float size, SDL_Color c) {
+    if (kind < 0 || kind > 4) return;
+    if (gearIconTextures_[kind] < 0) {
+        static const unsigned char* kPng[5] = {kGh2IconMonitorPng, kGh2IconSportsEsportsPng,
+                                               kGh2IconBoltPng, kGh2IconFavoritePng, kGh2IconPlayArrowPng};
+        static const std::size_t kSize[5] = {kGh2IconMonitorPngSize, kGh2IconSportsEsportsPngSize,
+                                             kGh2IconBoltPngSize, kGh2IconFavoritePngSize, kGh2IconPlayArrowPngSize};
+        SDL_IOStream* io = SDL_IOFromConstMem(kPng[kind], kSize[kind]);
+        SDL_Surface* png = io ? SDL_LoadPNG_IO(io, true) : nullptr;
+        SDL_Surface* rgba = png ? SDL_ConvertSurface(png, SDL_PIXELFORMAT_RGBA32) : nullptr;
+        if (rgba) {
+            std::vector<uint8_t> pixels(size_t(rgba->w) * size_t(rgba->h) * 4);
+            for (int y = 0; y < rgba->h; ++y)
+                std::memcpy(pixels.data() + size_t(y) * size_t(rgba->w) * 4,
+                            static_cast<const unsigned char*>(rgba->pixels) + size_t(y) * size_t(rgba->pitch),
+                            size_t(rgba->w) * 4);
+            const gfx::TexLevel level{pixels.data(), pixels.size()};
+            std::string error;
+            gearIconTextures_[kind] = int(canvas_.renderer().device()
+                                              .createTexture({rgba->w, rgba->h, 1, gfx::TexFormat::RGBA8, gfx::TexKind::Tex2D}, &level, error)
+                                              .id);
+        }
+        if (rgba) SDL_DestroySurface(rgba);
+        if (png) SDL_DestroySurface(png);
+        if (gearIconTextures_[kind] < 0) gearIconTextures_[kind] = 0;
+    }
+    if (gearIconTextures_[kind] <= 0) return;
+    const float x0 = cx - size / 2, y0 = cy - size / 2, x1 = cx + size / 2, y1 = cy + size / 2;
+    const Vertex quad[6] = {{x0, y0, 0, 0, 0, c.r, c.g, c.b, c.a}, {x1, y0, 0, 1, 0, c.r, c.g, c.b, c.a},
+                            {x1, y1, 0, 1, 1, c.r, c.g, c.b, c.a}, {x0, y0, 0, 0, 0, c.r, c.g, c.b, c.a},
+                            {x1, y1, 0, 1, 1, c.r, c.g, c.b, c.a}, {x0, y1, 0, 0, 1, c.r, c.g, c.b, c.a}};
+    canvas_.draw(quad, 6, gearIconTextures_[kind], Blend::Alpha);
+}
+
 void App::gearTap(float mx, float my) {
     if (mx < kGearX || mx > kGearX + kGearW || my < kGearY || my > kGearY + kGearH) {
-        gearOpen_ = false; gearConfirmUnlock_ = false;
-        input_.setGearPanelOpen(false);
-        logSession("panel ditutup");
+        setGearOpen(false);  // tap luar panel = RESUME (resume lagu)
         return;
     }
-    if (my < kGearY + kGearTabH) {
-        if (mx > kGearX + kGearW - kGearCloseW) {
-            gearOpen_ = false; gearConfirmUnlock_ = false;
-            input_.setGearPanelOpen(false);
-            logSession("panel ditutup");
-        } else {
-            gearTab_ = std::clamp(int((mx - kGearX) / ((kGearW - kGearCloseW) / 4)), 0, 3);
-            gearScroll_ = 0; gearConfirmUnlock_ = false;
+    if (mx < kGearSideW) {  // sidebar BETA11: nav + RESUME, tanpa X
+        if (mx >= kGearResumeX && mx <= kGearResumeX + kGearResumeW &&
+            my >= kGearResumeY && my <= kGearResumeY + kGearResumeH) {
+            setGearOpen(false);
+            return;
+        }
+        for (int i = 0; i < 4; ++i) {
+            const float y0 = kGearNavY + float(i) * kGearNavGap;
+            if (mx >= 19 && mx <= kGearSideW - 19 && my >= y0 && my <= y0 + kGearNavH) {
+                gearTab_ = i;
+                gearScroll_ = 0; gearConfirmUnlock_ = false;
+                return;
+            }
         }
         return;
     }
@@ -3323,7 +3426,7 @@ void App::gearTap(float mx, float my) {
         float w = std::max(m.chipMinW, uiTextWidth(m.chipFs, c.label) + m.chipPad);
         widths.push_back(w); total += w + m.chipGap;
     }
-    float cx = kGearX + kGearW - 50 - (total - m.chipGap);
+    float cx = kGearContentX1 - (gearTab_ == 0 ? 17 : 0) - 16 - (total - m.chipGap);
     for (size_t k = 0; k < choices.size(); ++k) {
         if (mx >= cx && mx <= cx + widths[k]) {
             if (row.cheat) {
@@ -3360,7 +3463,7 @@ void App::gearTap(float mx, float my) {
 }
 
 void App::gearSliderDrag(float mx) {
-    const float sx0 = kGearX + 430, sx1 = kGearX + kGearW - 190;  // preview BETA8
+    const float sx0 = 669, sx1 = 1124;  // preview BETA11
     int pct = int(std::clamp((mx - sx0) / (sx1 - sx0), 0.0f, 1.0f) * 90) + 10;
     if (pct != std::clamp(std::atoi(enhancedValue("ui_opacity").c_str()), 10, 100))
         setEnhancedValue("ui_opacity", std::to_string(pct));
@@ -3369,7 +3472,7 @@ void App::gearSliderDrag(float mx) {
 void App::syncGearSliderRect() {
     const float rh = gearRowH(1);
     const float sy = gearTop(1) + 5 * rh;
-    input_.setPanelSliderRect(kGearX + 400, sy, kGearX + kGearW - 100, sy + rh,
+    input_.setPanelSliderRect(639, sy, 1184, sy + rh,
                               gearOpen_ && gearTab_ == 1);
 }
 
@@ -3437,7 +3540,7 @@ void App::logSession(const char* why) {
 
 void App::drawGearPanel() {
     canvas_.flush();
-    canvas_.fillRect(0, 0, kScreenW, kScreenH, {0, 0, 0, 150});
+    canvas_.fillRect(0, 0, kScreenW, kScreenH, {0, 0, 0, 165});
     canvas_.flush();
     // BETA6: panel gear selalu digambar di rect 16:9 asli (panelRect),
     // tidak ikut melebar/melar mengikuti mode Display 18:9/Full Screen.
@@ -3448,35 +3551,53 @@ void App::drawGearPanel() {
         canvas_.renderer().panelRect(px, py, pw, ph);
         canvas_.renderer().device().setViewport(px, py, pw, ph);
     }
-    canvas_.fillRect(kGearX, kGearY, kGearW, kGearH, {15, 22, 38, 252});
+    // BETA11: desain sidebar persis preview disetujui user. Palet
+    // preview: slate gelap, aksen biru, tanpa merah, tanpa X.
+    const SDL_Color kPanel{16, 20, 30, 242}, kSide{12, 15, 24, 255};
+    const SDL_Color kCard{26, 33, 48, 255}, kCard2{21, 27, 40, 255};
+    const SDL_Color kLine{52, 64, 86, 255}, kText{238, 243, 250, 255};
+    const SDL_Color kDim{148, 163, 186, 255}, kAcc{59, 130, 246, 255};
+    const SDL_Color kIconAcc{96, 165, 250, 255}, kChip{34, 44, 62, 255};
+    const SDL_Color kChipT{196, 209, 228, 255};
+    gearRoundRect(kGearX, kGearY, kGearW, kGearH, 20, kPanel);
+    // Isi kanan dulu (sidebar + header digambar ulang di atasnya,
+    // sekaligus menutup luapan scroll baris setengah terlihat).
+    static constexpr const char* kTabs[4] = {"Graphics", "UI", "Cheats", "Credits"};
+    static constexpr const char* kSubs[4] = {"Resolusi, tampilan, dan efek gambar",
+                                             "Tombol sentuh di layar",
+                                             "Cheat asli GH2 + No Fail, Autoplay, Hyper Speed",
+                                             "Tentang build ini"};
     if (gearTab_ == 3) {
-        float yy = kGearY + 137;
-        uiText(kScreenW / 2, yy, 73, {240, 245, 252, 255}, "GH2", true); yy += 96;
-        uiText(kScreenW / 2, yy, 35, {165, 180, 202, 255}, "v0.0.1 BETA", true); yy += 77;
-        uiText(kScreenW / 2, yy, 39, {240, 245, 252, 255}, "Port by CryOfAbyss", true); yy += 81;
-        uiText(kScreenW / 2, yy, 29, {165, 180, 202, 255},
-               "Based on Guitar Dream Engine,", true); yy += 52;
-        uiText(kScreenW / 2, yy, 29, {165, 180, 202, 255},
-               "https://github.com/mbracali/prj-gd-engine", true); yy += 52;
-        uiText(kScreenW / 2, yy, 29, {165, 180, 202, 255}, "Tidak berafiliasi dengan pembuat aslinya", true); yy += 52;
-        uiText(kScreenW / 2, yy, 29, {165, 180, 202, 255},
-               "ISO Xbox 360 milik sendiri - tidak ada data game di dalam APK", true);
+        const struct { const char* t; float fs; SDL_Color c; float dy; } kLines[] = {
+            {"GH2  v0.0.1 BETA", 27, kText, 43}, {"Port by CryOfAbyss", 21, kText, 20},
+            {"", 13, kText, 43}, {"Based on Guitar Dream Engine", 21, kText, 43},
+            {"https://github.com/mbracali/prj-gd-engine", 19, kAcc, 20},
+            {"", 13, kText, 43},
+            {"Tidak berafiliasi dengan pemilik hak cipta aslinya.", 19, kDim, 43},
+            {"ISO game dibawa sendiri oleh pemain.", 19, kDim, 43},
+        };
+        float y = 183;
+        for (const auto& l : kLines) {
+            if (l.t[0]) uiText(kGearContentX0, y, l.fs, l.c, l.t);
+            y += l.dy;
+        }
     } else {
         const auto& rows = gearRows(gearTab_);
         const GearMetrics m = gearMetrics(gearTab_);
         const float rh = gearRowH(gearTab_);
         const float top = gearTop(gearTab_);
-        const float viewH = kGearY + kGearH - top - 16;
+        const float viewH = 512;  // 8 baris Graphics terlihat (preview)
         const float contentH = float(rows.size()) * rh + (gearTab_ == 1 ? rh : 0);
         const float maxScroll = std::max(0.0f, contentH - viewH);
         gearScroll_ = std::clamp(gearScroll_, 0.0f, maxScroll);
         const float scroll = gearTab_ == 0 ? gearScroll_ : 0;
+        const float cardR = kGearContentX1 - (gearTab_ == 0 ? 17 : 0);
         for (size_t i = 0; i < rows.size(); ++i) {
             float y = top + float(i) * rh - scroll;
             if (y + rh < top || y > top + viewH) continue;
-            if (i % 2 == 0)
-                canvas_.fillRect(kGearX + 15, y + 3, kGearW - (gearTab_ == 2 ? 30 : 48), rh - 6, {21, 31, 52, 255});
-            uiText(kGearX + 34, y + rh / 2, m.labelFs, {240, 245, 252, 255}, rows[i].label);
+            gearRoundRect(kGearContentX0, y, cardR - kGearContentX0, rh - 9, 11,
+                          i % 2 == 0 ? kCard : kCard2);
+            uiText(kGearContentX0 + 23, y + (rh - 9) / 2, m.labelFs, kText, rows[i].label);
             std::vector<GearChoice> choices = rows[i].choices;
             std::string cur;
             if (choices.empty()) {
@@ -3492,62 +3613,74 @@ void App::drawGearPanel() {
                 float w = std::max(m.chipMinW, uiTextWidth(m.chipFs, c.label) + m.chipPad);
                 widths.push_back(w); total += w + m.chipGap;
             }
-            float cx = kGearX + kGearW - 50 - (total - m.chipGap);
+            float cx = cardR - 16 - (total - m.chipGap);
             for (size_t k = 0; k < choices.size(); ++k) {
                 const bool on = cur == choices[k].value;
-                canvas_.fillRect(cx, y + rh / 2 - m.chipH / 2, widths[k], m.chipH,
-                                 on ? SDL_Color{47, 140, 255, 255} : SDL_Color{34, 48, 74, 255});
-                uiText(cx + widths[k] / 2, y + rh / 2, m.chipFs,
-                       on ? SDL_Color{255, 255, 255, 255} : SDL_Color{205, 218, 236, 255}, choices[k].label, true);
+                gearRoundRect(cx, y + (rh - 9) / 2 - m.chipH / 2, widths[k], m.chipH, 9,
+                              on ? kAcc : kChip);
+                uiText(cx + widths[k] / 2, y + (rh - 9) / 2, m.chipFs,
+                       on ? SDL_Color{255, 255, 255, 255} : kChipT, choices[k].label, true);
                 cx += widths[k] + m.chipGap;
             }
         }
-        if (gearTab_ == 1) {  // Opacity slider persis preview BETA8
+        if (gearTab_ == 1) {  // Opacity slider persis preview BETA11
             const float y = top + 5 * rh;
-            uiText(kGearX + 34, y + rh / 2, 27, {240, 245, 252, 255}, "Opacity");
-            const float sx0 = kGearX + 430, sx1 = kGearX + kGearW - 190;
+            gearRoundRect(kGearContentX0, y, kGearContentX1 - kGearContentX0, rh - 9, 11, kCard2);
+            uiText(kGearContentX0 + 23, y + (rh - 9) / 2, 21, kText, "Opacity");
+            const float sx0 = 669, sx1 = 1124, cy = y + (rh - 9) / 2;
             const float pct = std::clamp(std::atoi(enhancedValue("ui_opacity").c_str()), 10, 100);
-            canvas_.fillRect(sx0, y + rh / 2 - 9, sx1 - sx0, 18, {34, 48, 74, 255});
+            gearRoundRect(sx0, cy - 5, sx1 - sx0, 11, 5, kChip);
             const float fx = sx0 + (sx1 - sx0) * (pct - 10) / 90;
-            canvas_.fillRect(sx0, y + rh / 2 - 9, fx - sx0, 18, {47, 140, 255, 255});
-            canvas_.fillRect(fx - 17, y + rh / 2 - 17, 34, 34, {255, 255, 255, 255});
-            uiText(kGearX + kGearW - 60, y + rh / 2, 27, {240, 245, 252, 255},
-                   std::to_string(int(pct)) + "%", true);
+            if (fx > sx0) gearRoundRect(sx0, cy - 5, fx - sx0, 11, 5, kAcc);
+            gearRoundRect(fx - 13, cy - 13, 25, 25, 12, {255, 255, 255, 255});
+            uiText(kGearContentX1 - 23, cy, 21, kText, std::to_string(int(pct)) + "%", true);
         }
-        // Tutup luapan baris setengah terlihat saat scroll (pengganti
-        // clipRect renderer modul sebelah): header + strip bawah digambar
-        // ulang di atas isi.
-        canvas_.fillRect(kGearX, kGearY + kGearH - 16, kGearW, 16, {15, 22, 38, 252});
-        if (gearTab_ == 2) {
-            uiText(kGearX + 34, top + float(rows.size()) * rh + 12, 23, {250, 204, 21, 255},
-                   gearConfirmUnlock_ ? "Unlock All mematikan save - tap On sekali lagi untuk aktif."
-                                      : "Unlock All mematikan save - peringatan sebelum aktif.");
+        // Tutup luapan baris setengah terlihat saat scroll.
+        canvas_.fillRect(kGearSideW, top + viewH, kGearW - kGearSideW, kGearY + kGearH - top - viewH, kPanel);
+        if (gearTab_ == 2 && gearConfirmUnlock_) {
+            uiText(kGearContentX0, top + float(rows.size()) * rh + 10, 16, {250, 204, 21, 255},
+                   "Unlock All mematikan save - tap On sekali lagi untuk aktif.");
         }
-        if (maxScroll > 0) {  // scrollbar Graphics
-            const float tx = kGearX + kGearW - 20;
-            canvas_.fillRect(tx, top + 5, 7, viewH - 10, {38, 52, 80, 255});
-            const float thumbH = (viewH - 10) * viewH / contentH;
-            const float ty = top + 5 + (viewH - 10 - thumbH) * (maxScroll ? scroll / maxScroll : 0);
-            canvas_.fillRect(tx, ty, 7, thumbH, {47, 140, 255, 255});
+        if (maxScroll > 0) {  // scrollbar Graphics persis preview
+            const float tx = kGearContentX1 - 8;
+            gearRoundRect(tx - 3, top, 7, viewH - 9, 3, kChip);
+            const float thumbH = (viewH - 9) * viewH / contentH;
+            const float ty = top + (viewH - 9 - thumbH) * (maxScroll ? scroll / maxScroll : 0);
+            gearRoundRect(tx - 3, ty, 7, thumbH, 3, kAcc);
         }
     }
-    // Header tab di atas isi (juga menutup luapan scroll ke atas).
-    canvas_.fillRect(kGearX, kGearY, kGearW, kGearTabH, {20, 30, 52, 255});
-    static constexpr const char* kTabs[4] = {"Graphics", "UI", "Cheats", "Credits"};
-    const float tw = (kGearW - kGearCloseW) / 4;
+    // Header isi + sidebar di atas isi (menutup luapan scroll ke atas).
+    canvas_.fillRect(kGearSideW, kGearY, kGearW - kGearSideW, 148 - kGearY, kPanel);
+    gearIcon(gearTab_, 313, 77, 43, kIconAcc);
+    uiText(345, 79, 28, kText, kTabs[gearTab_]);
+    uiText(345, 113, 17, kDim, kSubs[gearTab_]);
+    gearRoundRect(kGearX, kGearY, kGearSideW, kGearH, 20, kSide);
+    canvas_.fillRect(kGearSideW - 20, kGearY, 20, kGearH, kSide);
+    canvas_.fillRect(kGearSideW, kGearY + 16, 1, kGearH - 32, kLine);
+    uiText(35, 79, 36, kText, "GH2");
+    uiText(36, 115, 18, kDim, "v0.0.1 BETA");
     for (int i = 0; i < 4; ++i) {
-        float x = kGearX + i * tw;
-        if (i == gearTab_) canvas_.fillRect(x + 19, kGearY + kGearTabH - 7, tw - 38, 7, {47, 140, 255, 255});
-        uiText(x + tw / 2, kGearY + kGearTabH / 2, 31,
-               i == gearTab_ ? SDL_Color{240, 245, 252, 255} : SDL_Color{165, 180, 202, 255}, kTabs[i], true);
+        const float y0 = kGearNavY + float(i) * kGearNavGap;
+        if (i == gearTab_) {
+            gearRoundRect(19, y0, kGearSideW - 37, kGearNavH, 12, {30, 44, 72, 255});
+            gearRoundRect(19, y0 + 12, 5, kGearNavH - 24, 3, kIconAcc);
+        }
+        gearIcon(i, 55, y0 + kGearNavH / 2, 37, i == gearTab_ ? kIconAcc : kDim);
+        uiText(85, y0 + kGearNavH / 2, 23, i == gearTab_ ? kText : kDim, kTabs[i]);
     }
-    uiText(kGearX + kGearW - kGearCloseW / 2, kGearY + kGearTabH / 2, 31, {248, 113, 113, 255}, "X", true);
+    // RESUME biru besar di bawah sidebar seperti referensi user.
+    gearRoundRect(kGearResumeX, kGearResumeY, kGearResumeW, kGearResumeH, 11, kAcc);
+    {
+        const float tw = uiTextWidth(23, "RESUME");
+        const float startX = kGearResumeX + kGearResumeW / 2 - (tw + 29) / 2;
+        gearIcon(4, startX + 9, kGearResumeY + kGearResumeH / 2, 29, {255, 255, 255, 255});
+        uiText(startX + 29, kGearResumeY + kGearResumeH / 2, 23, {255, 255, 255, 255}, "RESUME");
+    }
     canvas_.flush();
     int px = 0, py = 0, pw = 0, ph = 0;
     canvas_.renderer().pictureRect(px, py, pw, ph);
     canvas_.renderer().device().setViewport(px, py, pw, ph);
 }
-
 
 
 // Hitung frame sesi + log berkala 30 detik (FC meninggalkan baris terakhir).

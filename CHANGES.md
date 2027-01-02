@@ -2,6 +2,35 @@
 
 Based on Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine
 
+## 2027-01-02 — GH2 v0.0.1 BETA11: panel gear baru RESUME + Autoplay optimize
+
+Verdict NOTE 40 sesudah BETA10: semuanya aman, tapi Autoplay belum
+sebagus GH1. User minta desain panel gear diperbarui (preview
+disetujui): sidebar icon, tanpa X, RESUME seperti referensi, jangan
+merah, buka panel otomatis pause seperti pencet START, icon asli
+Google biar tidak burik. Tampilan FPS di-skip atas order user.
+Not/lane/judgment tidak diganggu.
+
+- **Panel gear baru persis preview**: sidebar kiri GH2 + versi +
+  Graphics/UI/Cheats/Credits dengan icon asli Google Material
+  Symbols (monitor/sports_esports/bolt/favorite, Apache 2.0,
+  dirender dari SVG resmi 256px, bukan gambar ulang), header icon +
+  judul + subjudul, baris kartu, chip aktif biru, scrollbar
+  Graphics, Opacity slider, Credits atribusi persis. Isi panel sama
+  persis seperti sebelumnya, tidak ada baris ditambah/dihapus.
+  Panel tetap di rect 16:9 asli, tidak ikut melebar di Full Screen.
+- **RESUME, bukan X**: tombol RESUME biru besar (icon play_arrow
+  asli) di bawah sidebar. Buka panel di tengah lagu otomatis
+  pause seperti pencet START; RESUME / tap gear lagi / tap di luar
+  panel menutup panel dan resume lagu. Kalau lagu sudah pause
+  manual sebelum panel dibuka, RESUME hanya menutup panel dan
+  balik ke menu pause. Di menu tidak ada yang di-pause.
+- **Autoplay optimize sebanding GH1**: bind uniform yang sama
+  tidak diulang per draw (blok frame staged sama untuk semua draw
+  satu frame + buffer uniform generik), mengurangi panggilan
+  driver Mali per frame. Bot, not, urutan draw, dan kualitas
+  gambar tidak berubah.
+
 ## 2027-01-02 — GH2 v0.0.1 BETA10: Star Power lolos Autoplay + optimize 800p
 
 Verdict NOTE 40 sesudah BETA9: pause/SELECT/ACCEPT sudah fix

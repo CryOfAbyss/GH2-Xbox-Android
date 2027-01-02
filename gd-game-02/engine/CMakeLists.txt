@@ -267,8 +267,8 @@ endif()
 # The icon (res/, made by ../tools/make_icons.py from the repo's res/icon_full.jpg):
 # the PNG built into the program (window icon, first screen), the .exe's icon
 # on Windows, the .app's on macOS. Android's launcher icons are in android/.
-set(GD02_ICON_FILES gd02_icon gd02_icon_small gh2_gear gh2_font)
-set(GD02_ICON_SYMBOLS kGd02IconPng kGd02IconSmallPng kGh2GearPng kGh2FontTtf)
+set(GD02_ICON_FILES gd02_icon gd02_icon_small gh2_gear gh2_font gh2_icon_monitor gh2_icon_sports_esports gh2_icon_bolt gh2_icon_favorite gh2_icon_play_arrow)
+set(GD02_ICON_SYMBOLS kGd02IconPng kGd02IconSmallPng kGh2GearPng kGh2FontTtf kGh2IconMonitorPng kGh2IconSportsEsportsPng kGh2IconBoltPng kGh2IconFavoritePng kGh2IconPlayArrowPng)
 foreach(file symbol IN ZIP_LISTS GD02_ICON_FILES GD02_ICON_SYMBOLS)
   if(file STREQUAL "gh2_font")
     set(ext ttf)

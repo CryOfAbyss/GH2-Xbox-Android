@@ -2,6 +2,32 @@
 
 Based on Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine
 
+## 2027-01-02 — GH2 v0.0.1 BETA12: baris panel bocor, chord tanpa telat, optimize
+
+Verdict NOTE 40 sesudah BETA11: panel gear baru tampil persis
+preview, tapi ada baris yang keluar dari panel (Particles nongol
+di bawah panel saat scroll). Log BETA11 juga masih berat: draw
+13-14 ms / ~700 draws, fps turun ke 38-an. Sekalian chord dempet
+yang sulit kena barengan (laporan pemain GH1, akar yang sama ada
+di GH2). Isi panel, not, lane, dan kualitas gambar tidak diubah.
+
+- **Baris panel tidak bocor lagi**: baris Graphics sekarang
+  di-clip beneran (scissor) di area lihatnya, bukan cuma ditutup
+  rect sampai tepi panel. Scroll posisi mana pun, tidak ada
+  kartu/label/chip di bawah tepi panel. Tap strip di bawah area
+  lihat tidak lagi memilih chip baris yang tertutup.
+- **Chord tanpa telat**: strum sentuh tidak ditunda 30 ms lagi
+  menunggu jari kedua — jari pertama langsung strum, jari chord
+  berikutnya dalam 90 ms melengkapi chord tanpa strum dobel, dan
+  jendela chord dilebarkan 50 -> 80 ms (dua jempol manusia beda
+  30-80 ms). Not tunggal tidak telat, chord dempet gampang kena.
+- **Optimize draw**: uniform buffer persistent-mapped kalau
+  driver mendukung (EXT_buffer_storage), jadi tidak ada
+  map/unmap per draw lagi (~700x per frame). Kalau tidak
+  mendukung, jalur lama persis seperti sebelumnya. Log menulis
+  `render: uniform persistent map on/off` supaya jalurnya
+  terbukti dari log. Urutan draw dan isi gambar tidak berubah.
+
 ## 2027-01-02 — GH2 v0.0.1 BETA11: panel gear baru RESUME + Autoplay optimize
 
 Verdict NOTE 40 sesudah BETA10: semuanya aman, tapi Autoplay belum

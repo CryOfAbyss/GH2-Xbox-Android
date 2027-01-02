@@ -162,6 +162,7 @@ public:
     void beginFrame() override;
     void setTarget(TargetId t) override;
     void setViewport(int x, int y, int w, int h) override;
+    void setScissor(int x, int y, int w, int h) override;
     TargetId currentTarget() const override { return target_; }
     void currentViewport(int& x, int& y, int& w, int& h) const override { x = vp_[0], y = vp_[1], w = vp_[2], h = vp_[3]; }
     void clear(const float* rgba, bool depth) override;
@@ -199,6 +200,11 @@ private:
     static constexpr size_t kUniformRegion = 4u << 20;
     static constexpr int kUniformRegions = 3;
     GLuint ubo_ = 0;
+    // BETA12 optimize (log BETA11 draw 13-14 ms / ~700 draws, fps_min
+    // 38): uniform buffer persistent-mapped (EXT_buffer_storage) kalau
+    // tersedia, jadi tidak ada map/unmap per draw lagi. Nullptr =
+    // jalur lama map/unmap, persis seperti sebelumnya.
+    char* uboMapped_ = nullptr;
     size_t uboAlign_ = 256, uboOffset_ = 0;
     int uboRegion_ = 0;
     bool uboOverflowLogged_ = false;
@@ -286,6 +292,11 @@ GlDevice::~GlDevice() {
     programs_.forEach([](GLuint& p) { gl::glDeleteProgram(p); });
     targets_.forEach([](GlTarget& t) { gl::glDeleteFramebuffers(1, &t.fbo); });
     for (auto& s : samplers_) gl::glDeleteSamplers(1, &s.second);
+    if (uboMapped_) {
+        gl::glBindBuffer(GL_UNIFORM_BUFFER, ubo_);
+        gl::glUnmapBuffer(GL_UNIFORM_BUFFER);
+        uboMapped_ = nullptr;
+    }
     if (ubo_) gl::glDeleteBuffers(1, &ubo_);
     if (vao_) gl::glDeleteVertexArrays(1, &vao_);
     SDL_GL_DestroyContext(context_);
@@ -335,7 +346,32 @@ bool GlDevice::init(std::string& error) {
     uboAlign_ = size_t(std::max(align, 16));
     gl::glGenBuffers(1, &ubo_);
     gl::glBindBuffer(GL_UNIFORM_BUFFER, boundUniformBuffer_ = ubo_);
-    gl::glBufferData(GL_UNIFORM_BUFFER, GLsizeiptr(kUniformRegion * kUniformRegions), nullptr, GL_DYNAMIC_DRAW);
+    // BETA12: coba persistent-mapped uniform buffer. Region tetap 3x
+    // bergilir + fence pacing yang sama, jadi byte yang ditulis tidak
+    // sedang dibaca GPU. Gagal extension/map = jalur lama persis.
+    {
+        using BufferStorageFn = void (*)(GLenum, GLsizeiptr, const void*, GLbitfield);
+        BufferStorageFn storage = nullptr;
+        if (gl::hasExtension("GL_EXT_buffer_storage"))
+            storage = reinterpret_cast<BufferStorageFn>(SDL_GL_GetProcAddress("glBufferStorageEXT"));
+        if (!storage) storage = reinterpret_cast<BufferStorageFn>(SDL_GL_GetProcAddress("glBufferStorage"));
+        constexpr GLbitfield kPersistent = 0x0002 /*GL_MAP_WRITE_BIT*/ | 0x0040 /*GL_MAP_PERSISTENT_BIT*/ |
+                                           0x0080 /*GL_MAP_COHERENT_BIT*/ | 0x0100 /*GL_DYNAMIC_STORAGE_BIT*/;
+        if (storage) {
+            storage(GL_UNIFORM_BUFFER, GLsizeiptr(kUniformRegion * kUniformRegions), nullptr, kPersistent);
+            if (gl::glGetError() == GL_NO_ERROR)
+                uboMapped_ = static_cast<char*>(gl::glMapBufferRange(
+                    GL_UNIFORM_BUFFER, 0, GLsizeiptr(kUniformRegion * kUniformRegions),
+                    0x0002 /*WRITE*/ | 0x0040 /*PERSISTENT*/ | 0x0080 /*COHERENT*/));
+            if (uboMapped_ && gl::glGetError() != GL_NO_ERROR) {
+                gl::glUnmapBuffer(GL_UNIFORM_BUFFER);
+                uboMapped_ = nullptr;
+            }
+        }
+        if (!uboMapped_)
+            gl::glBufferData(GL_UNIFORM_BUFFER, GLsizeiptr(kUniformRegion * kUniformRegions), nullptr, GL_DYNAMIC_DRAW);
+        SDL_Log("render: uniform persistent map %s", uboMapped_ ? "on" : "off (jalur lama)");
+    }
 
     const uint8_t whitePixel[4] = {255, 255, 255, 255};
     TexLevel level{whitePixel, 4};
@@ -439,6 +475,12 @@ BufferId GlDevice::createBuffer(BufferKind kind, size_t size, const void* data, 
 }
 
 void GlDevice::streamWrite(GLenum target, size_t offset, const void* data, size_t size) {
+    // BETA12: uniform persistent-mapped ditulis langsung, tanpa
+    // map/unmap per draw.
+    if (target == GL_UNIFORM_BUFFER && uboMapped_) {
+        std::memcpy(uboMapped_ + offset, data, size);
+        return;
+    }
     if (streamMap_)
         if (void* p = gl::glMapBufferRange(target, GLintptr(offset), GLsizeiptr(size),
                                            GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT | GL_MAP_UNSYNCHRONIZED_BIT)) {
@@ -659,6 +701,14 @@ void GlDevice::setViewport(int x, int y, int w, int h) {
     gl::glScissor(x, glY, w, h);
 }
 
+// BETA12: scissor-only clip (panel gear scroll). Viewport tidak diubah
+// supaya gambar tidak gepeng; setViewport berikutnya memulihkan scissor
+// ke rect viewport seperti semula.
+void GlDevice::setScissor(int x, int y, int w, int h) {
+    const int glY = targetH_ - y - h;
+    gl::glScissor(x, glY, std::max(0, w), std::max(0, h));
+}
+
 void GlDevice::clear(const float* rgba, bool depth) {
     GLbitfield bits = 0;
     if (rgba) {
@@ -741,8 +791,14 @@ size_t GlDevice::writeUniforms(const void* data, size_t size) {
         // only for draws already issued, so stage before drawing).
         if (!uboOverflowLogged_) SDL_Log("render: more than %d KB of uniforms in a frame", int(kUniformRegion >> 10));
         uboOverflowLogged_ = true;
-        bindUniformBuffer();
-        gl::glBufferData(GL_UNIFORM_BUFFER, GLsizeiptr(kUniformRegion * kUniformRegions), nullptr, GL_DYNAMIC_DRAW);
+        if (uboMapped_) {
+            // BETA12: buffer immutable tidak bisa di-rename; pindah ke
+            // region berikutnya (draw sebelumnya di region lama utuh).
+            uboRegion_ = (uboRegion_ + 1) % kUniformRegions;
+        } else {
+            bindUniformBuffer();
+            gl::glBufferData(GL_UNIFORM_BUFFER, GLsizeiptr(kUniformRegion * kUniformRegions), nullptr, GL_DYNAMIC_DRAW);
+        }
         at = 0;
     }
     const size_t base = size_t(uboRegion_) * kUniformRegion + at;
@@ -794,8 +850,12 @@ void GlDevice::bindDrawUniforms(const DrawCall& c) {
         if (at > kUniformRegion) {  // rename and start over, as writeUniforms
             if (!uboOverflowLogged_) SDL_Log("render: more than %d KB of uniforms in a frame", int(kUniformRegion >> 10));
             uboOverflowLogged_ = true;
-            bindUniformBuffer();
-            gl::glBufferData(GL_UNIFORM_BUFFER, GLsizeiptr(kUniformRegion * kUniformRegions), nullptr, GL_DYNAMIC_DRAW);
+            if (uboMapped_) {
+                uboRegion_ = (uboRegion_ + 1) % kUniformRegions;  // BETA12, lihat writeUniforms
+            } else {
+                bindUniformBuffer();
+                gl::glBufferData(GL_UNIFORM_BUFFER, GLsizeiptr(kUniformRegion * kUniformRegions), nullptr, GL_DYNAMIC_DRAW);
+            }
             size_t re = 0;
             for (int i = 0; i < kMaxUniformBlocks; ++i) {
                 const UniformData& u = c.uniforms[i];
@@ -815,7 +875,14 @@ void GlDevice::bindDrawUniforms(const DrawCall& c) {
         }
         bindUniformBuffer();
         bool mapped = false;
-        if (streamMap_)
+        if (uboMapped_) {  // BETA12: tulis langsung, tanpa map/unmap
+            for (int i = 0; i < kMaxUniformBlocks; ++i) {
+                const UniformData& u = c.uniforms[i];
+                if (!u.size || u.staged || !u.data) continue;
+                std::memcpy(uboMapped_ + bases[i], u.data, u.size);
+            }
+            mapped = true;
+        } else if (streamMap_)
             if (void* p = gl::glMapBufferRange(GL_UNIFORM_BUFFER, GLintptr(lo), GLsizeiptr(hi - lo),
                                                GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT | GL_MAP_UNSYNCHRONIZED_BIT)) {
                 for (int i = 0; i < kMaxUniformBlocks; ++i) {

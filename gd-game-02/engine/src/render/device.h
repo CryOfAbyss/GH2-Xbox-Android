@@ -191,6 +191,11 @@ public:
     // (origin top-left).
     virtual void setTarget(TargetId t) = 0;
     virtual void setViewport(int x, int y, int w, int h) = 0;
+    // BETA12: clip saja (scissor) tanpa mengubah viewport, koordinat
+    // target origin kiri-atas seperti setViewport. Panel gear memakai
+    // ini supaya baris scroll tidak bocor keluar panel. Default: tidak
+    // ada clip terpisah (viewport tetap jadi batasnya).
+    virtual void setScissor(int, int, int, int) {}
     // The target and viewport bound now, to bind them again after drawing
     // into another target mid-frame (the crowd's cards).
     virtual TargetId currentTarget() const = 0;

@@ -3403,6 +3403,10 @@ void App::gearTap(float mx, float my) {
     const float rh = gearRowH(gearTab_);
     const float top = gearTop(gearTab_);
     if (my < top) return;
+    // BETA12: strip di bawah area lihat Graphics (y >= top+512) bukan
+    // baris yang tampil; tap di situ tidak memilih chip baris ke-9
+    // yang tertutup (tap buta).
+    if (gearTab_ == 0 && my >= top + 512) return;
     // Slider Opacity (tab UI, baris ke-6 sesudah Select/Accept BETA8).
     if (gearTab_ == 1) {
         const float sy = top + 5 * rh;
@@ -3546,11 +3550,9 @@ void App::drawGearPanel() {
     // tidak ikut melebar/melar mengikuti mode Display 18:9/Full Screen.
     // Dim di atas tetap memenuhi gambar game. Viewport dikembalikan ke
     // pictureRect di akhir fungsi (FPS counter sesudahnya seperti semula).
-    {
-        int px = 0, py = 0, pw = 0, ph = 0;
-        canvas_.renderer().panelRect(px, py, pw, ph);
-        canvas_.renderer().device().setViewport(px, py, pw, ph);
-    }
+    int panelPx = 0, panelPy = 0, panelPw = 0, panelPh = 0;
+    canvas_.renderer().panelRect(panelPx, panelPy, panelPw, panelPh);
+    canvas_.renderer().device().setViewport(panelPx, panelPy, panelPw, panelPh);
     // BETA11: desain sidebar persis preview disetujui user. Palet
     // preview: slate gelap, aksen biru, tanpa merah, tanpa X.
     const SDL_Color kPanel{16, 20, 30, 242}, kSide{12, 15, 24, 255};
@@ -3592,9 +3594,21 @@ void App::drawGearPanel() {
         gearScroll_ = std::clamp(gearScroll_, 0.0f, maxScroll);
         const float scroll = gearTab_ == 0 ? gearScroll_ : 0;
         const float cardR = kGearContentX1 - (gearTab_ == 0 ? 17 : 0);
+        // BETA12 fix baris keluar panel (screenshot user: Particles
+        // nongol di bawah panel): clip scissor beneran di area lihat
+        // (x isi, y top, tinggi viewH), viewport tidak diubah. Dulu
+        // hanya ditutup rect sampai tepi panel, sisa kartu baris ke-9
+        // di bawah panel tidak ada yang menutup. Flush dulu supaya
+        // gambar sebelumnya tidak ikut ter-clip.
+        canvas_.flush();
+        canvas_.renderer().device().setScissor(
+            panelPx + int(kGearSideW / kScreenW * float(panelPw)),
+            panelPy + int(top / kScreenH * float(panelPh)),
+            int((kGearW - kGearSideW) / kScreenW * float(panelPw)),
+            int(viewH / kScreenH * float(panelPh)));
         for (size_t i = 0; i < rows.size(); ++i) {
             float y = top + float(i) * rh - scroll;
-            if (y + rh < top || y > top + viewH) continue;
+            if (y + rh < top || y >= top + viewH) continue;
             gearRoundRect(kGearContentX0, y, cardR - kGearContentX0, rh - 9, 11,
                           i % 2 == 0 ? kCard : kCard2);
             uiText(kGearContentX0 + 23, y + (rh - 9) / 2, m.labelFs, kText, rows[i].label);
@@ -3635,6 +3649,10 @@ void App::drawGearPanel() {
             gearRoundRect(fx - 13, cy - 13, 25, 25, 12, {255, 255, 255, 255});
             uiText(kGearContentX1 - 23, cy, 21, kText, std::to_string(int(pct)) + "%", true);
         }
+        // BETA12: clip baris selesai; pulihkan scissor ke rect panel
+        // (setViewport yang sama) sebelum scrollbar/header/sidebar.
+        canvas_.flush();
+        canvas_.renderer().device().setViewport(panelPx, panelPy, panelPw, panelPh);
         // Tutup luapan baris setengah terlihat saat scroll.
         canvas_.fillRect(kGearSideW, top + viewH, kGearW - kGearSideW, kGearY + kGearH - top - viewH, kPanel);
         if (gearTab_ == 2 && gearConfirmUnlock_) {

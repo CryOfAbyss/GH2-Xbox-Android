@@ -63,7 +63,7 @@ struct Rules {
     float pendingStrumMs = 60;   // watcher +0xa8 = 60.0 (0x82002af8): wrong-strum grace and HOPO late extra
     float strumRepeatMs = 52;    // player sink 0x8233aa80: drop a strum <= 52 ms after the last (0x8205807c)
     float overstrumGapMs = 50;   // 0x8234f860: one overstrum per 50 ms (0x82002228)
-    float joypadChordMs = 50;    // joypad watcher +0x84 = 50.0 (0x82002228)
+    float joypadChordMs = 80;    // BETA12: 50 asli (0x82002228) terlalu sempit buat dua jempol (beda 30-80 ms), chord dempet sering cuma kena satu; 80 tanpa menunda not tunggal
     int tailTicksPerBeat = 480;  // 0x822de310 / 0x826a0ab0: tail points per 480 ticks
 
     // ---- scoring.dtb

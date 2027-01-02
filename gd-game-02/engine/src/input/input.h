@@ -277,7 +277,7 @@ public:
 
     // -- touch (SDL finger events). In the game, a finger on a lane of the
     // highway (from its far end down past the smashers) holds that fret and
-    // strums (fingers landing within 30 ms strum once, as a chord); a tap on
+    // strums at once (BETA12: no 30 ms delay; fingers landing within 90 ms are one chord, one strum); a tap on
     // the Star Power meter, or a two-finger tap above the highway, deploys
     // Star Power; the pause corner (top right by default) is Start; two-finger
     // swipes up / down do what the touch settings say. Elsewhere (menus,
@@ -297,7 +297,7 @@ public:
     // Window-normalised (0..1) to menu units.
     void setTouchToMenu(std::function<void(float, float, float&, float&)> f) { toMenu_ = std::move(f); }
     void setTouchLanes(int player, const TouchLanes& lanes) { lanes_[size_t(player & 1)] = lanes; }
-    // Emits the strums of chords whose 30 ms window has closed; reads MIDI.
+    // Reads MIDI and shake-whammy (BETA12: touch strums are immediate).
     void poll(uint64_t nowNs, std::vector<InputEvent>& out);
     // Shake-to-whammy (Android only, phone accelerometer via SDL sensors):
     // shaking the phone drives the existing Whammy path (see pollShake in
@@ -497,11 +497,10 @@ private:
     std::function<void(float, float, float&, float&)> toMenu_;
     std::array<TouchLanes, 2> lanes_;
     std::unordered_map<SDL_FingerID, Finger> fingers_;
-    struct PendingStrum {
-        bool on = false;
-        uint64_t dueNs = 0, ts = 0;
-    };
-    std::array<PendingStrum, 2> strum_;
+    // BETA12: waktu strum sentuh terakhir per player; jari chord
+    // berikutnya dalam 90 ms tidak strum dobel (dulu strum ditunda
+    // 30 ms menunggu jari kedua).
+    std::array<uint64_t, 2> lastTouchStrumNs_{};
     std::vector<std::array<float, 4>> menuTaps_;
     int keyboardSlot() const;
     bool splitKeyboard_ = false;

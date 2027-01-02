@@ -100,7 +100,13 @@ constexpr float kMeterLeftX1 = 300;
 // BETA6: tap Star Power di luar lane boleh geser sejauh ini sebelum
 // diangkat (swipe dua jari ambangnya 60 dan dicek duluan di lift).
 constexpr float kStarSlide = 90;
-constexpr uint64_t kChordNs = 30000000;   // fingers this close strum once
+// BETA12 chord tanpa telat: dulu strum sentuh ditunda 30 ms menunggu
+// jari kedua, jadi not tunggal telat dan chord dempet (jari beda
+// 30-80 ms) sering cuma kena satu. Sekarang jari pertama strum
+// langsung; jari berikutnya yang mendarat dalam jendela ini adalah
+// pasangan chord-nya (fret tetap dikirim, strum tidak dobel), dan
+// jendela chord joypad di player dilebarkan 50 -> 80 ms.
+constexpr uint64_t kChordNs = 90000000;   // fingers this close are one chord
 constexpr uint64_t kTwoFingerNs = 250000000;
 constexpr uint64_t kStarTapNs = 400000000;  // BETA5: tap dua jari Star Power boleh mendarat sejauh ini
 constexpr float kSlide = 22;              // a finger that moves farther slides (no tap)
@@ -1644,9 +1650,17 @@ void Input::touchEvent(const SDL_TouchFingerEvent& f, bool down, std::vector<Inp
     if (fg.fret >= 0) {
         fg.multi = false;
         emit(out, Action(int(Action::Fret0) + fg.fret), true, ts, ControllerMode::Joypad, fg.player);
-        PendingStrum& s = strum_[size_t(fg.player)];
-        if (!s.on) s.on = true, s.dueNs = ts + kChordNs;
-        s.ts = ts;  // strum with the chord's last finger
+        // BETA12: strum langsung saat jari pertama nempel (tidak ada
+        // tunda 30 ms lagi). Jari chord berikutnya dalam 90 ms tidak
+        // strum dobel; fret-nya tetap sampai ke player untuk
+        // melengkapi chord. Not berikutnya yang lebih jauh dari
+        // jendela ini strum sendiri seperti semula.
+        uint64_t& last = lastTouchStrumNs_[size_t(fg.player)];
+        if (!last || ts - last >= kChordNs) {
+            last = ts;
+            emit(out, Action::Strum, true, ts, ControllerMode::Joypad, fg.player);
+            emit(out, Action::Strum, false, ts, ControllerMode::Joypad, fg.player);
+        }
         fingers_[f.fingerID] = fg;
         return;
     }
@@ -1865,13 +1879,8 @@ void Input::pollShake(uint64_t nowNs, std::vector<InputEvent>& out) {
 void Input::poll(uint64_t nowNs, std::vector<InputEvent>& out) {
     pollShake(nowNs, out);
     pollMidi(nowNs, out);
-    for (int p = 0; p < 2; ++p) {
-        PendingStrum& s = strum_[size_t(p)];
-        if (!s.on || nowNs < s.dueNs) continue;
-        s.on = false;
-        emit(out, Action::Strum, true, s.ts, ControllerMode::Joypad, p);
-        emit(out, Action::Strum, false, s.ts, ControllerMode::Joypad, p);
-    }
+    // BETA12: tidak ada strum tertunda lagi (strum langsung di jari
+    // pertama, lihat kChordNs).
     if (!lanes_[0].active && !lanes_[1].active) {  // left the game: no fret stays held
         for (auto& [id, fg] : fingers_) fg.fret = -1;
     }

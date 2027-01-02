@@ -2,6 +2,30 @@
 
 Based on Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine
 
+## 2027-01-02 — GH2 v0.0.1 BETA13: Autoplay tidak miss lagi, log pecah draw
+
+Verdict NOTE 40 sesudah BETA12: belum seoptimal GH1 dan Autoplay
+sering miss. Bedah log BETA12 (Sweet Child O' Mine Expert,
+Autoplay + Hyper 2x: 801/998, miss 197): bot-nya sendiri tepat
+jadwal, tapi bot itu input guitar-mode sedangkan player 1 dibuat
+mengikuti mode sentuh terakhir (Joypad). Strum bot diabaikan
+watcher Joypad dan pull-off HOPO tidak pernah bisa hit. Player 2
+sudah dipaksa Guitar saat Autoplay, player 1 ketinggalan. Manual
+sentuh, not, lane, dan chord BETA12 tidak diubah.
+
+- **Autoplay mode benar**: saat Autoplay, player 1 dipaksa
+  ControllerMode::Guitar persis player 2. Star Power deploy saat
+  Autoplay tetap lewat pengecualian BETA10 (SELECT / tap bar
+  skill). Lagu yang sama harusnya mendekati 998/998.
+- **Log pecah draw**: baris sesi sekarang memecah draw CPU jadi
+  `draw_world / draw_track / draw_hud / draw_ui / draw_other`
+  (ms per frame) plus `uniform_kb / vertex_kb / texture_kb /
+  created` per frame. BETA12 draw 12,6-13,5 ms dan persistent
+  map hampir tidak menggeser, jadi optimize berikutnya diambil
+  dari bagian terbesar di log ini, bukan micro-opt GL buta lagi.
+  Isi gambar, urutan draw, dan kualitas tidak berubah; timer
+  hanya membaca jam di batas bagian yang sudah ada.
+
 ## 2027-01-02 — GH2 v0.0.1 BETA12: baris panel bocor, chord tanpa telat, optimize
 
 Verdict NOTE 40 sesudah BETA11: panel gear baru tampil persis

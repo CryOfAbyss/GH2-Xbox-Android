@@ -410,6 +410,9 @@ private:
     void logSession(const char* why);  // ringkasan sesi ke satu Logs/log.txt
     void sessionTick();
     uint64_t sessionStartNs_ = 0, sessionFrames_ = 0, lastSessionLogNs_ = 0, sessionPrevNs_ = 0;
+    // BETA13: pecahan CPU draw per bagian (world/track/hud/ui) buat log
+    // sesi, supaya optimize berikutnya dari bukti, bukan tebakan.
+    uint64_t drawWorldNs_ = 0, drawTrackNs_ = 0, drawHudNs_ = 0, drawUiNs_ = 0;
     float sessionWorstMs_ = 0, fpsMinWindow_ = 0, sessionFps_ = 0;
     void frameList();
     bool prepareTrack();
@@ -968,8 +971,16 @@ bool App::loadSong(const SongInfo& info, int difficulty, bool autoplay, float ba
                     if (input_.gh2Type(d.id).find("joypad") != std::string::npos) return ControllerMode::Joypad;
             return ControllerMode::Guitar;
         };
+        // BETA13: bot Autoplay itu input guitar-mode sempurna, tapi
+        // player 1 dibuat mengikuti lastMode sentuh (Joypad): strum bot
+        // diabaikan watcher Joypad dan pull-off HOPO tidak pernah hit,
+        // jadi Autoplay sering miss (log BETA12 Expert 801/998).
+        // Player 2 sudah dipaksa Guitar saat Autoplay; player 1 sekarang
+        // sama. Manual sentuh tetap Joypad persis semula.
         player_ = std::make_unique<Player>(*song_, part0, static_cast<Difficulty>(difficulties_[0]), rules_,
-                                           two ? modeOfPad(pads_[0]) : input_.lastMode(), noFail, faceOff ? 0 : -1, config);
+                                           autoplay ? ControllerMode::Guitar
+                                                    : two ? modeOfPad(pads_[0]) : input_.lastMode(),
+                                           noFail, faceOff ? 0 : -1, config);
         player_->setCalibrationMs(calibrationMs());
         player_->setBigNotes(song_->bigNotes[size_t(part0)]);
         if (part0 == Part::Bass) player_->setBassRanges(song_->bassRanges);
@@ -2151,7 +2162,17 @@ void App::frameUi() {
                 SDL_Log("ui: menu backdrop warmed in %.1f ms", double(SDL_GetTicksNS() - t0) / 1e6);
         }
     }
-    ui_->draw();
+    {
+        // BETA13: draw_ui = ui_->draw() tanpa world/track/hud di
+        // dalamnya (ketiganya dihitung sendiri), jadi jumlah pecahan
+        // tidak dobel.
+        const uint64_t nested0 = drawWorldNs_ + drawTrackNs_ + drawHudNs_;
+        const uint64_t uiT0 = SDL_GetTicksNS();
+        ui_->draw();
+        const uint64_t nested = drawWorldNs_ + drawTrackNs_ + drawHudNs_ - nested0;
+        const uint64_t uiElapsed = SDL_GetTicksNS() - uiT0;
+        drawUiNs_ += uiElapsed > nested ? uiElapsed - nested : 0;
+    }
     ui_->flushPendingClick();  // BETA6: tap saat transisi menu, sesudah hit frame ini ada
     drawTouchButtons();
     if (gearOpen_) drawGearPanel();
@@ -2300,6 +2321,7 @@ void App::hudCommand(const std::string& msg, const std::vector<Value>& args) {
 // them out. No venue yet: nothing is drawn and the frame is as before.
 void App::drawWorld() {
     if (!worldDraw_) return;
+    const uint64_t t0 = SDL_GetTicksNS();  // BETA13 log pecah draw
     canvas_.flush();
     gfx::Renderer& r = canvas_.renderer();
     const float clear[4] = {0, 0, 0, 1};
@@ -2309,6 +2331,7 @@ void App::drawWorld() {
     } else {
         worldDraw_(r, false);
     }
+    drawWorldNs_ += SDL_GetTicksNS() - t0;
 }
 
 // The venue: its milos (game/venue.h), the world runtime on the UI's
@@ -2522,6 +2545,7 @@ void App::worldEnter() {
 
 void App::drawTrack() {
     if (!player_ || !song_) return;
+    const uint64_t t0 = SDL_GetTicksNS();  // BETA13 log pecah draw
     canvas_.flush();
     canvas_.renderer().device().clear(nullptr, true);
     // Hyper Speed: cheat native modul track_speed x 1.5 (0x826967B8) [C]
@@ -2536,16 +2560,19 @@ void App::drawTrack() {
     } else {
         highway_.draw(canvas_, *song_, *player_, lastT_, speed, info_ ? info_->name : "", flashes_);
     }
+    drawTrackNs_ += SDL_GetTicksNS() - t0;
 }
 
 void App::drawHud() {
     if (!player_ || !hud_ || debugHighway_) return;
+    const uint64_t t0 = SDL_GetTicksNS();  // BETA13 log pecah draw
     canvas_.flush();
     canvas_.renderer().device().clear(nullptr, true);
     std::vector<PerformerState> players{player_->state()};
     if (player2_) players.push_back(player2_->state());
     const PerformerState band = coopBand_ ? coopBand_->state() : PerformerState{};
     hud_->draw(canvas_.renderer(), *sceneCache_, canvas_, players, coopBand_ ? &band : nullptr, lastT_);
+    drawHudNs_ += SDL_GetTicksNS() - t0;
 }
 
 void App::stopMusic() {
@@ -3512,13 +3539,25 @@ void App::logSession(const char* why) {
     const double drawMs = double(canvas_.drawNs) / 1e6 / pf;
     const double presentMs = double(perf.presentNs) / 1e6 / pf;
     const double fenceMs = double(perf.fenceNs) / 1e6 / pf;
+    // BETA13: pecahan draw world/track/hud/ui + sisa (begin/end, gear,
+    // tombol sentuh, FPS counter) dan byte uniform/vertex/texture +
+    // resource dibuat per frame, dari data DevicePerf yang sama dengan
+    // GD02_PERF. draw=13ms BETA12 belum ketahuan bagian terbesarnya.
+    const double worldMs = double(drawWorldNs_) / 1e6 / pf;
+    const double trackMs = double(drawTrackNs_) / 1e6 / pf;
+    const double hudMs = double(drawHudNs_) / 1e6 / pf;
+    const double uiMs = double(drawUiNs_) / 1e6 / pf;
+    const double otherMs = std::max(0.0, drawMs - worldMs - trackMs - hudMs - uiMs);
     canvas_.drawNs = 0, canvas_.drawnFrames = 0;
+    drawWorldNs_ = drawTrackNs_ = drawHudNs_ = drawUiNs_ = 0;
     SDL_Log("gh2 session (%s): %.0fs frames=%llu fps_avg=%.1f fps_now=%.1f fps_min=%.1f worst_frame=%.1fms "
             "res=%sp display=%s max_fps=%s window=%dx%d refresh=%.0fHz gpu=%s preset=%s aa=%s fsr=%s hdr=%s bloom=%s "
             "particles=%s bokeh=%s ssao=%s grain=%s chromatic=%s star_blur=%s more_lights=%s light_dust=%s "
             "grade=%s cinematic=%d sharpening=%s band_shadows=%d sharp_ui=%d no_shake=%d no_effects=%d fps_counter=%d "
             "ui_up=%d ui_down=%d ui_start=%d ui_select=%d ui_accept=%d opacity=%d cheats=%s "
-            "autoplay=%d no_fail=%d draw=%.2fms present=%.2fms fence=%.2fms draws=%.0f",
+            "autoplay=%d no_fail=%d draw=%.2fms present=%.2fms fence=%.2fms draws=%.0f "
+            "draw_world=%.2fms draw_track=%.2fms draw_hud=%.2fms draw_ui=%.2fms draw_other=%.2fms "
+            "uniform_kb=%.0f vertex_kb=%.0f texture_kb=%.0f created=%.1f",
             why, secs, (unsigned long long)sessionFrames_, avg, sessionFps_, fpsMinWindow_, sessionWorstMs_,
             enhancedValue("internal_res").c_str(), enhancedValue("ui_display").c_str(),
             enhancedValue("max_fps").c_str(), winW, winH, refresh,
@@ -3538,7 +3577,9 @@ void App::logSession(const char* why) {
             enhancedValue("ui_select") == "on" ? 1 : 0, enhancedValue("ui_accept") == "on" ? 1 : 0,
             std::clamp(std::atoi(enhancedValue("ui_opacity").c_str()), 10, 100), cheats.empty() ? "none" : cheats.c_str(),
             enhancedValue("autoplay") == "on" ? 1 : 0, enhancedValue("no_fail") == "on" ? 1 : 0,
-            drawMs, presentMs, fenceMs, double(perf.draws) / pf);
+            drawMs, presentMs, fenceMs, double(perf.draws) / pf, worldMs, trackMs, hudMs, uiMs, otherMs,
+            double(perf.uniformBytes) / pf / 1024, double(perf.bufferBytes) / pf / 1024,
+            double(perf.textureBytes) / pf / 1024, double(perf.created) / pf);
     lastSessionLogNs_ = nowNs;
 }
 
@@ -3945,6 +3986,7 @@ void App::logPerf(uint64_t periodNs, int frames, uint64_t maxNs, uint64_t limitN
             double(p.bufferBytes) / pf / 1024, double(p.textureBytes) / pf / 1024, double(p.created) / pf, presentMs, double(p.paceNs) * ms / f, fenceMs, pw, ph, dw, dh,
             double(SDL_GetWindowDisplayScale(window_)));
     canvas_.drawNs = 0, canvas_.drawnFrames = 0;
+    drawWorldNs_ = drawTrackNs_ = drawHudNs_ = drawUiNs_ = 0;  // BETA13
 }
 
 void App::drawSong(float t) {
@@ -3961,8 +4003,10 @@ void App::drawSong(float t) {
         // Development aid: GD02_TRACK=0 hides the track (to look at the band).
         const char* showTrack = SDL_getenv("GD02_TRACK");
         if (!showTrack || *showTrack != '0') {
+            const uint64_t trackT0 = SDL_GetTicksNS();  // BETA13 log pecah draw
             track_->draw(canvas_.renderer(), *sceneCache_, *song_, *player_, t + float(videoOffsetMs_), speed);
             if (track2_ && player2_) track2_->draw(canvas_.renderer(), *sceneCache_, *song_, *player2_, t + float(videoOffsetMs_), speed);
+            drawTrackNs_ += SDL_GetTicksNS() - trackT0;
             updateTouchLanes();
         }
         // Development aid: GD02_HUD=0 hides the HUD (to look at the track).
@@ -3970,7 +4014,11 @@ void App::drawSong(float t) {
         std::vector<PerformerState> players{player_->state()};
         if (player2_) players.push_back(player2_->state());
         const PerformerState band = coopBand_ ? coopBand_->state() : PerformerState{};
-        if (!showHud || *showHud != '0') hud_->draw(canvas_.renderer(), *sceneCache_, canvas_, players, coopBand_ ? &band : nullptr, t);
+        if (!showHud || *showHud != '0') {
+            const uint64_t hudT0 = SDL_GetTicksNS();  // BETA13 log pecah draw
+            hud_->draw(canvas_.renderer(), *sceneCache_, canvas_, players, coopBand_ ? &band : nullptr, t);
+            drawHudNs_ += SDL_GetTicksNS() - hudT0;
+        }
         // Development aid: GD02_STATS=1 prints the frame rate and particles.
         if (SDL_getenv("GD02_STATS")) {
             static uint64_t last = 0, work = 0;

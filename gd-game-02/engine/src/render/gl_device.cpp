@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-GDE-PolyForm-NC-1.0.0-plus-terms
 // Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine. See LICENSE and LICENSE-ADDITIONAL-TERMS.md.
 // Modified by CryOfAbyssTEAM on 2027-01-01: pacing sesudah swap + vsync Unlimited Android + fence poll (fix Hyper GH1 BETA2/BETA6).
+// Modified by CryOfAbyssTEAM on 2027-01-02: BETA10 per-draw GL state caches + batched uniform writes (800p optimize).
 // The OpenGL 3.3 core / OpenGL ES 3.0 back end of render/device.h.
 #include <algorithm>
 #include <cmath>
@@ -180,6 +181,7 @@ private:
     void applyState(const PipelineState& s, bool force = false);
     GLuint sampler(const SamplerState& s);
     void bindUniforms(int binding, const UniformData& u);
+    void bindDrawUniforms(const DrawCall& c);
     size_t writeUniforms(const void* data, size_t size);  // returns the buffer offset
 
     SDL_Window* window_;
@@ -216,6 +218,19 @@ private:
     GLuint boundTex_[kMaxTextureSlots] = {};
     GLuint boundSampler_[kMaxTextureSlots] = {};
     std::vector<std::pair<SamplerState, GLuint>> samplers_;
+    // BETA10 optimize (800p 44 fps, log draw=19ms/905 draws): per-draw
+    // GL state caches. A song frame issues ~900 draws; re-binding the
+    // same buffers/attribs/samplers every draw is pure driver overhead
+    // on Mali. Caches are invalidated wherever other code binds.
+    GLuint boundArrayBuffer_ = 0, boundElementBuffer_ = 0;
+    const VertexLayout* attribLayout_ = nullptr;
+    GLuint attribBuffer_ = 0;
+    size_t attribOffset_ = 0;
+    SamplerState lastSamplerState_{};
+    GLuint lastSampler_ = 0;
+    bool lastSamplerValid_ = false;
+    GLuint whiteName_ = 0;
+    GLenum whiteTarget_ = GL_TEXTURE_2D;
     int targetH_ = 0;
     TargetId target_;
     // The internal resolution's frame (setInternalHeight): made at the
@@ -306,6 +321,7 @@ bool GlDevice::init(std::string& error) {
     TexLevel level{whitePixel, 4};
     white_ = createTexture({1, 1, 1, TexFormat::RGBA8, TexKind::Tex2D}, &level, error);
     if (!white_) return false;
+    if (const GlTexture* w = textures_.get(white_.id)) whiteName_ = w->name, whiteTarget_ = w->target;
 
     applyState(state_, true);
     gl::glEnable(GL_SCISSOR_TEST);
@@ -396,6 +412,8 @@ BufferId GlDevice::createBuffer(BufferKind kind, size_t size, const void* data, 
     b.dynamic = dynamic;
     gl::glGenBuffers(1, &b.name);
     gl::glBindBuffer(b.target, b.name);
+    if (b.target == GL_ELEMENT_ARRAY_BUFFER) boundElementBuffer_ = b.name;
+    else boundArrayBuffer_ = b.name;
     gl::glBufferData(b.target, GLsizeiptr(size), data, dynamic ? GL_STREAM_DRAW : GL_STATIC_DRAW);
     return {buffers_.add(b)};
 }
@@ -415,6 +433,8 @@ void GlDevice::updateBuffer(BufferId id, size_t offset, const void* data, size_t
     if (!b || size == 0) return;
     perf_.bufferBytes += size;
     gl::glBindBuffer(b->target, b->name);
+    if (b->target == GL_ELEMENT_ARRAY_BUFFER) boundElementBuffer_ = b->name;
+    else boundArrayBuffer_ = b->name;
     if (offset + size > b->size) {  // grow (contents not kept beyond this write)
         b->size = std::max(offset + size, b->size * 2);
         gl::glBufferData(b->target, GLsizeiptr(b->size), nullptr, b->dynamic ? GL_STREAM_DRAW : GL_STATIC_DRAW);
@@ -429,6 +449,9 @@ void GlDevice::updateBuffer(BufferId id, size_t offset, const void* data, size_t
 
 void GlDevice::destroyBuffer(BufferId id) {
     if (GlBuffer* b = buffers_.get(id.id)) {
+        if (boundElementBuffer_ == b->name) boundElementBuffer_ = 0;
+        if (boundArrayBuffer_ == b->name) boundArrayBuffer_ = 0;
+        if (attribBuffer_ == b->name) attribLayout_ = nullptr, attribBuffer_ = 0;
         gl::glDeleteBuffers(1, &b->name);
         buffers_.remove(id.id);
     }
@@ -661,8 +684,9 @@ void GlDevice::applyState(const PipelineState& s, bool force) {
 }
 
 GLuint GlDevice::sampler(const SamplerState& s) {
+    if (lastSamplerValid_ && lastSamplerState_ == s) return lastSampler_;
     for (auto& [state, name] : samplers_)
-        if (state == s) return name;
+        if (state == s) return lastSamplerState_ = s, lastSampler_ = name, lastSamplerValid_ = true, name;
     GLuint name = 0;
     gl::glGenSamplers(1, &name);
     const GLint minF = s.filter == Filter::Nearest ? GL_NEAREST : s.filter == Filter::Linear ? GL_LINEAR : GL_LINEAR_MIPMAP_LINEAR;
@@ -684,6 +708,7 @@ GLuint GlDevice::sampler(const SamplerState& s) {
     gl::glSamplerParameteri(name, GL_TEXTURE_WRAP_R, wrap);
     if (!info_.es) gl::glSamplerParameterf(name, GL_TEXTURE_LOD_BIAS, s.lodBias);
     samplers_.emplace_back(s, name);
+    lastSamplerState_ = s, lastSampler_ = name, lastSamplerValid_ = true;
     return name;
 }
 
@@ -720,6 +745,81 @@ void GlDevice::bindUniforms(int binding, const UniformData& u) {
     gl::glBindBufferRange(GL_UNIFORM_BUFFER, GLuint(binding), ubo_, GLintptr(base), GLsizeiptr(u.size));
 }
 
+// BETA10: a material draw carries two unstaged blocks (material +
+// object); writing each separately meant two glMapBufferRange/unmap
+// pairs per draw, ~1800 a frame at 900 draws. Allocate both in one
+// aligned chunk and map it once. Staged blocks (the frame block) bind
+// as before. Same bytes, same offsets alignment, same ranges.
+void GlDevice::bindDrawUniforms(const DrawCall& c) {
+    size_t bases[kMaxUniformBlocks] = {};
+    size_t at = (uboOffset_ + uboAlign_ - 1) / uboAlign_ * uboAlign_;
+    int unstaged = 0;
+    for (int i = 0; i < kMaxUniformBlocks; ++i) {
+        const UniformData& u = c.uniforms[i];
+        if (!u.size || (!u.data && !u.staged)) continue;
+        if (u.staged) {
+            bases[i] = u.staged - 1;
+        } else {
+            at = (at + uboAlign_ - 1) / uboAlign_ * uboAlign_;
+            bases[i] = size_t(uboRegion_) * kUniformRegion + at;
+            at += u.size;
+            ++unstaged;
+        }
+    }
+    if (unstaged == 1) {  // nothing to batch; the old path exactly
+        for (int i = 0; i < kMaxUniformBlocks; ++i) bindUniforms(i, c.uniforms[i]);
+        return;
+    }
+    if (unstaged > 1) {
+        if (at > kUniformRegion) {  // rename and start over, as writeUniforms
+            if (!uboOverflowLogged_) SDL_Log("render: more than %d KB of uniforms in a frame", int(kUniformRegion >> 10));
+            uboOverflowLogged_ = true;
+            gl::glBindBuffer(GL_UNIFORM_BUFFER, ubo_);
+            gl::glBufferData(GL_UNIFORM_BUFFER, GLsizeiptr(kUniformRegion * kUniformRegions), nullptr, GL_DYNAMIC_DRAW);
+            size_t re = 0;
+            for (int i = 0; i < kMaxUniformBlocks; ++i) {
+                const UniformData& u = c.uniforms[i];
+                if (!u.size || u.staged || !u.data) continue;
+                re = (re + uboAlign_ - 1) / uboAlign_ * uboAlign_;
+                bases[i] = size_t(uboRegion_) * kUniformRegion + re;
+                re += u.size;
+            }
+            at = re;
+        }
+        size_t lo = kUniformRegion * size_t(kUniformRegions), hi = 0;
+        for (int i = 0; i < kMaxUniformBlocks; ++i) {
+            const UniformData& u = c.uniforms[i];
+            if (!u.size || u.staged || !u.data) continue;
+            lo = std::min(lo, bases[i]), hi = std::max(hi, bases[i] + u.size);
+            perf_.uniformBytes += u.size;
+        }
+        gl::glBindBuffer(GL_UNIFORM_BUFFER, ubo_);
+        bool mapped = false;
+        if (streamMap_)
+            if (void* p = gl::glMapBufferRange(GL_UNIFORM_BUFFER, GLintptr(lo), GLsizeiptr(hi - lo),
+                                               GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT | GL_MAP_UNSYNCHRONIZED_BIT)) {
+                for (int i = 0; i < kMaxUniformBlocks; ++i) {
+                    const UniformData& u = c.uniforms[i];
+                    if (!u.size || u.staged || !u.data) continue;
+                    std::memcpy(static_cast<char*>(p) + (bases[i] - lo), u.data, u.size);
+                }
+                mapped = gl::glUnmapBuffer(GL_UNIFORM_BUFFER);
+            }
+        if (!mapped)
+            for (int i = 0; i < kMaxUniformBlocks; ++i) {
+                const UniformData& u = c.uniforms[i];
+                if (!u.size || u.staged || !u.data) continue;
+                gl::glBufferSubData(GL_UNIFORM_BUFFER, GLintptr(bases[i]), GLsizeiptr(u.size), u.data);
+            }
+        uboOffset_ = at;
+    }
+    for (int i = 0; i < kMaxUniformBlocks; ++i) {
+        const UniformData& u = c.uniforms[i];
+        if (!u.size || (!u.data && !u.staged)) continue;
+        gl::glBindBufferRange(GL_UNIFORM_BUFFER, GLuint(i), ubo_, GLintptr(bases[i]), GLsizeiptr(u.size));
+    }
+}
+
 void GlDevice::draw(const DrawCall& c) {
     const GLuint* prog = programs_.get(c.program.id);
     const GlBuffer* vb = buffers_.get(c.vertices.id);
@@ -728,40 +828,55 @@ void GlDevice::draw(const DrawCall& c) {
     applyState(c.state);
 
     for (int i = 0; i < kMaxTextureSlots; ++i) {
+        if (!c.textures[i].id) {  // empty slot: white + no sampler, as before
+            if (boundSampler_[i] == 0 && (boundTex_[i] == whiteName_ || (i > 0 && boundTex_[i] == 0))) continue;
+            gl::glActiveTexture(GLenum(GL_TEXTURE0 + i));
+            gl::glBindTexture(whiteTarget_, whiteName_);
+            gl::glBindSampler(GLuint(i), 0);
+            boundTex_[i] = whiteName_, boundSampler_[i] = 0;
+            continue;
+        }
         const GlTexture* t = textures_.get(c.textures[i].id);
-        const GlTexture* use = t ? t : textures_.get(white_.id);
-        GLuint s = c.textures[i] ? sampler(c.samplers[i]) : 0;
-        if (boundTex_[i] == use->name && boundSampler_[i] == s) continue;
-        if (!t && boundTex_[i] == 0 && i > 0) continue;  // nothing there, nothing needed
+        const GLuint useName = t ? t->name : whiteName_;
+        const GLenum useTarget = t ? t->target : whiteTarget_;
+        const GLuint s = sampler(c.samplers[i]);
+        if (boundTex_[i] == useName && boundSampler_[i] == s) continue;
         gl::glActiveTexture(GLenum(GL_TEXTURE0 + i));
-        gl::glBindTexture(use->target, use->name);
+        gl::glBindTexture(useTarget, useName);
         gl::glBindSampler(GLuint(i), s);
-        boundTex_[i] = use->name, boundSampler_[i] = s;
+        boundTex_[i] = useName, boundSampler_[i] = s;
     }
-    for (int i = 0; i < kMaxUniformBlocks; ++i) bindUniforms(i, c.uniforms[i]);
+    bindDrawUniforms(c);
 
-    gl::glBindBuffer(GL_ARRAY_BUFFER, vb->name);
-    uint32_t enabled = 0;
-    for (const VertexAttrib& a : c.layout->attribs) {
-        if (!a.components) continue;
-        enabled |= 1u << a.location;
-        const auto offset = reinterpret_cast<const void*>(uintptr_t(c.vertexOffset + a.offset));
-        if (a.type == AttribType::Float)
-            gl::glVertexAttribPointer(a.location, a.components, GL_FLOAT, GL_FALSE, c.layout->stride, offset);
-        else
-            gl::glVertexAttribPointer(a.location, a.components, GL_UNSIGNED_BYTE, GL_TRUE, c.layout->stride, offset);
+    // BETA10: attrib pointers capture the array buffer bound when they
+    // are set, so an unchanged (layout, buffer, offset) needs neither
+    // the bind nor the pointer calls again.
+    if (attribLayout_ != c.layout || attribBuffer_ != vb->name || attribOffset_ != c.vertexOffset) {
+        gl::glBindBuffer(GL_ARRAY_BUFFER, vb->name);
+        boundArrayBuffer_ = vb->name;
+        uint32_t enabled = 0;
+        for (const VertexAttrib& a : c.layout->attribs) {
+            if (!a.components) continue;
+            enabled |= 1u << a.location;
+            const auto offset = reinterpret_cast<const void*>(uintptr_t(c.vertexOffset + a.offset));
+            if (a.type == AttribType::Float)
+                gl::glVertexAttribPointer(a.location, a.components, GL_FLOAT, GL_FALSE, c.layout->stride, offset);
+            else
+                gl::glVertexAttribPointer(a.location, a.components, GL_UNSIGNED_BYTE, GL_TRUE, c.layout->stride, offset);
+        }
+        for (uint32_t i = 0; i < 16; ++i) {
+            const uint32_t bit = 1u << i;
+            if ((enabled & bit) && !(enabledAttribs_ & bit)) gl::glEnableVertexAttribArray(i);
+            if (!(enabled & bit) && (enabledAttribs_ & bit)) gl::glDisableVertexAttribArray(i);
+        }
+        enabledAttribs_ = enabled;
+        attribLayout_ = c.layout, attribBuffer_ = vb->name, attribOffset_ = c.vertexOffset;
     }
-    for (uint32_t i = 0; i < 16; ++i) {
-        const uint32_t bit = 1u << i;
-        if ((enabled & bit) && !(enabledAttribs_ & bit)) gl::glEnableVertexAttribArray(i);
-        if (!(enabled & bit) && (enabledAttribs_ & bit)) gl::glDisableVertexAttribArray(i);
-    }
-    enabledAttribs_ = enabled;
 
     ++perf_.draws;
     const GLenum mode = c.primitive == Primitive::Lines ? GL_LINES : GL_TRIANGLES;
     if (const GlBuffer* ib = buffers_.get(c.indices.id)) {
-        gl::glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib->name);
+        if (boundElementBuffer_ != ib->name) gl::glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, boundElementBuffer_ = ib->name);
         const size_t indexSize = c.indices32 ? 4 : 2;
         gl::glDrawElements(mode, c.count, c.indices32 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT,
                            reinterpret_cast<const void*>(uintptr_t(size_t(c.first) * indexSize)));

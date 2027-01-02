@@ -2,6 +2,30 @@
 
 Based on Guitar Dream Engine, https://github.com/mbracali/prj-gd-engine
 
+## 2027-01-02 — GH2 v0.0.1 BETA10: Star Power lolos Autoplay + optimize 800p
+
+Verdict NOTE 40 sesudah BETA9: pause/SELECT/ACCEPT sudah fix
+(pakai tombol atau engga), tapi SELECT tidak berfungsi dan skill
+sulit diaktifkan tanpa UI Select; di 800p (sama kayak GH1) dapat
+44 fps. Bedah log BETA9: sentuhan SELECT/bar skill terbaca semua
+(27x touch select + 34x touch star meter saat autoplay=1) tapi nol
+deploy — gerbang Autoplay membuang semua input pemain termasuk Star
+Power. GH1 paten sudah punya pengecualiannya, GH2 belum. Log juga
+membuktikan bottleneck-nya: draw CPU 19 ms dengan 905 draws,
+present/fence kecil. Not/lane/judgment tidak diganggu, kualitas
+gambar tidak dipotong.
+
+- **Star Power lolos Autoplay kayak GH1**: fret/strum/whammy tetap
+  milik bot, Star Power down+up diteruskan supaya SELECT, tap bar
+  skill, dan tap luar lane deploy lagi saat Autoplay On (meter
+  harus ready seperti semula).
+- **Optimize draw sebanding GH1**: dua blok uniform per draw
+  (material + object) sekarang ditulis dalam satu map, bukan dua
+  map/unmap per draw (~1800 jadi ~900 per frame); cache state GL
+  per draw (buffer, attrib pointer, sampler, slot tekstur kosong)
+  supaya draw yang sama tidak mengulang bind yang sama di driver
+  Mali. Isi gambar, not, dan urutan draw tidak berubah.
+
 ## 2027-01-02 — GH2 v0.0.1 BETA9: fix pause screen, Autoplay + optimize sebanding GH1
 
 Verdict NOTE 40 sesudah BETA8: pause tetap tidak bisa di-touch,

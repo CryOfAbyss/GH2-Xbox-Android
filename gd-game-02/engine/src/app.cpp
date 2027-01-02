@@ -1606,7 +1606,13 @@ Player* App::playerFor(int pad) {
 void App::playerAction(const InputEvent& a) {
     if (exploded_ || wonSent_ || lostSent_) return;
     Player* p = playerFor(a.player);
-    if (!p || botFor(p)) return;  // autoplay owns that player's frets
+    // BETA10: autoplay owns that player's frets/strum/whammy, but Star
+    // Power still deploys on request, exactly like GH1 paten
+    // ("autoplay still deploys on request"). GH2's engage is held, so
+    // both down and up must pass or the engage state would stick.
+    // BETA9 log proof: 27x touch select + 34x touch star meter with
+    // autoplay=1, zero deploy lines -- every tap was swallowed here.
+    if (!p || (botFor(p) && a.action != Action::StarPower)) return;
     // GH2 stamps a press with the song time of the Beatmatcher's last poll
     // (the watcher reads Beatmatcher +0x90 through 0x8233BBF0, written only
     // by its poll 0x8233A208): the frame's game time, the same for every
